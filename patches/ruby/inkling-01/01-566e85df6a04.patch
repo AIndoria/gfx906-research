@@ -1,0 +1,67 @@
+diff --git a/src/kernels/mv.h b/src/kernels/mv.h
+index 52f5307e467cd5705a76e026f830f14dfdf611ee..4c69dc300a9859b86c458fa1c461cda62cdd9e66 100644
+--- a/src/kernels/mv.h
++++ b/src/kernels/mv.h
+@@ -31,6 +31,7 @@ void mv_f32(const DevMat & W, int64_t mat, const float * x, int64_t x_stride, fl
+ 
+ // MoE decode: out + z * oz = W[ids[z]] . (y + z * yz q8_1 blocks) for z < nz, one launch; ids on the device (no host
+ // sync). v4 quant layouts only: false (nothing run) for ROW or float matrices.
++bool mv_q8_gate8(const DevMat & W, const int * ids, int rows, const void * y, float * out, hipStream_t s);
+ bool mv_q8_ids(const DevMat & W, const int * ids, int nz, const void * y, int64_t yz, float * out, int64_t oz, hipStream_t s);
+ // mv_q8_ids of two matrices of one type and layout (MoE gate and up) in one launch, each with mv_q8_ids's arithmetic:
+ // oa + z oz = A[ids[z]] . y_z, ob + z oz = B[ids[z]] . y_z. false (nothing run) otherwise or G9_IDS2=0.
+diff --git a/src/kernels/mv.hip b/src/kernels/mv.hip
+index c3b923961ff36d34156baa50c2af68bfc4249878..9ca8dcd95efa103d4f91b72b314c002f886791c2 100644
+--- a/src/kernels/mv.hip
++++ b/src/kernels/mv.hip
+@@ -945,6 +945,30 @@ static int ids_waves(const V4Layout & L) {
+     return want > 0 ? (int) std::min<int64_t>(std::min(want, 8), std::max<int64_t>(1, L.nsb())) : waves_for(L);
+ }
+ 
++template <ggml_type T>
++__global__ void __launch_bounds__(512) __attribute__((amdgpu_waves_per_eu(G9_FAST_WPE))) k_mv_gate8(const uint8_t * __restrict__ W0, size_t mat_bytes,
++        const int * __restrict__ ids, const block_q8_1 * __restrict__ y, int64_t yz, float * __restrict__ out, int64_t oz, int N, int nsb_full, int rem,
++        int W_tail, size_t rg_bytes) {
++    const int z = blockIdx.z;
++    mv_fast_body<T, 1, 0>(W0 + (size_t) ids[z] * mat_bytes, y + (z / 8) * yz, 0, out + z * oz, 0, N, nsb_full, rem, W_tail, rg_bytes, 0);
++}
++
++bool mv_q8_gate8(const DevMat & W, const int * ids, int rows, const void * y, float * out, hipStream_t s) {
++    const V4Layout & L = W.L;
++    if (L.row || g_generic || rows < 2 || rows > 4) return false;
++    const int S = ids_waves(L);
++    const dim3 grid((unsigned) L.n_rg, 1, (unsigned) (8 * rows));
++    auto launch = [&](auto tag) {
++        k_mv_gate8<decltype(tag)::value><<<grid, 64 * S, S * 64 * sizeof(float), s>>>(
++            W.d, L.mat_bytes, ids, (const block_q8_1 *) y, L.K / QK8, out, L.N,
++            (int) L.N, (int) L.nsb_full, L.rem, L.W_tail, L.rg_bytes);
++    };
++    if (L.type == GGML_TYPE_NVFP4) launch(std::integral_constant<ggml_type, GGML_TYPE_NVFP4>{});
++    else if (L.type == GGML_TYPE_Q8_0) launch(std::integral_constant<ggml_type, GGML_TYPE_Q8_0>{});
++    else return false;
++    return true;
++}
++
+ bool mv_q8_ids(const DevMat & W, const int * ids, int nz, const void * y, int64_t yz, float * out, int64_t oz, hipStream_t s) {
+     const V4Layout & L = W.L;
+     if (L.row || !W.quant() || nz < 1) return false;
+diff --git a/src/models/inkling-2-mini/inkling.hip b/src/models/inkling-2-mini/inkling.hip
+index 2246112e3f7dfaba9115e7b4dd499ec1edde7274..d92bfc9ca7325430dabd2204314005af7e507f75 100644
+--- a/src/models/inkling-2-mini/inkling.hip
++++ b/src/models/inkling-2-mini/inkling.hip
+@@ -1803,9 +1803,12 @@ void Inkling::moe(int blk, const float * x, const void * xq, float * out) {
+     const float * sgu = Vf(p + "ffn_gate_up_exps.scale"), * sdn = Vf(p + "ffn_down_exps.scale");
+     if (bat_ && T > 1) {   // decode_batch: each column's K experts as decode runs them (no host sync); down: all T K at once
+         const size_t xr = (size_t) (E / QK8) * Q8_BYTES;
+-        for (int t = 0; t < T; ++t)
+-            if (!mv_q8_ids(Wgu, ids + t * K, K, (const char *) xq + t * xr, 0, gu_.as<float>() + (size_t) t * K * 2 * F, 2 * F, st_))
+-                throw std::runtime_error("inkling: no grouped kernel for gate_up");
++        // The eight selected experts for a token share its activation row.
++        if (K != 8 || !mv_q8_gate8(Wgu, ids, T, xq, gu_.as<float>(), st_)) {
++            for (int t = 0; t < T; ++t)
++                if (!mv_q8_ids(Wgu, ids + t * K, K, (const char *) xq + t * xr, 0, gu_.as<float>() + (size_t) t * K * 2 * F, 2 * F, st_))
++                    throw std::runtime_error("inkling: no grouped kernel for gate_up");
++        }
+         k_situ<<<dim3(nb(F), T * K), 256, 0, st_>>>(gu_.as<float>(), F, ids, sgu, c.situ_beta, c.situ_linear_beta, nullptr, (Q8B *) q8h_.p);
+         if (!mv_q8_ids(Wdn, ids, T * K, q8h_.p, F / QK8, dn_.as<float>(), E, st_)) throw std::runtime_error("inkling: no grouped kernel for down");
+         k_moe_sum<<<dim3(nb(E), T), 256, 0, st_>>>(dn_.as<float>(), K, E, ids, wts, sdn, nullptr, out);

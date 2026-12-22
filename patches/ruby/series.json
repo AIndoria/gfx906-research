@@ -1,0 +1,28 @@
+[
+  {
+    "id": "upload-01",
+    "base": "aeb5fd948a1c4f1ca30e17f0980e5795f43ef688",
+    "tip": "aaa59cee5bff2cca8a8c0dbd4cd05a4ead3ca773",
+    "status": "historical",
+    "upstream": "Upstreamed in v2.1.3 with new commit IDs following #38",
+    "requires": []
+  },
+  {
+    "id": "inkling-01",
+    "base": "a6a15b8eaf7ec9cfb6f6ff5bb16fb8317e71892e",
+    "tip": "0c79603b5d821465252850fe0b1b3127b9ca038b",
+    "status": "historical",
+    "upstream": "Upstreamed via #40 in v2.2.0",
+    "requires": []
+  },
+  {
+    "id": "inkling-02",
+    "base": "9761cca71b00846c329a67b536b8055e854975f4",
+    "tip": "0f97b9273cc9722a2edcd138adb7ab9514294ed9",
+    "status": "experimental",
+    "upstream": "Based on v2.2.0",
+    "requires": [
+      "inkling-01 already included in v2.2.0"
+    ]
+  }
+]

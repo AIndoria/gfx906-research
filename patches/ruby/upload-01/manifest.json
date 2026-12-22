@@ -1,0 +1,38 @@
+{
+  "id": "upload-01",
+  "base": "aeb5fd948a1c4f1ca30e17f0980e5795f43ef688",
+  "tip": "aaa59cee5bff2cca8a8c0dbd4cd05a4ead3ca773",
+  "status": "historical",
+  "upstream": "Upstreamed in v2.1.3 with new commit IDs following #38",
+  "requires": [],
+  "patches": [
+    {
+      "file": "01-c4771778c680.patch",
+      "commit": "c4771778c68097d2fa63f06f805ed7a65054d095",
+      "subject": "Stage large Qwen4 MTP prefill uploads on one card",
+      "sha256": "c74a1c56be0c053df47333a4a9a990e5207bd91e6dc61a181a239939ea3ca86c",
+      "tree": "94ca8a3de4672abc262edb006a893a0bc2bc54e3"
+    },
+    {
+      "file": "02-cfb18ec39ab7.patch",
+      "commit": "cfb18ec39ab74eda95335c8a7734be89375573cb",
+      "subject": "Bound the upload of Inkling's file-backed Q8_0 embedding",
+      "sha256": "bf8f23e99baf5a5f214779af3442cf5ac25273cad1b20ce379d819e06a1d5dfe",
+      "tree": "265ea4c48d15c302c5a11026a838f986dadec9ef"
+    },
+    {
+      "file": "03-55a9d50bdcdd.patch",
+      "commit": "55a9d50bdcdd163474d63cb66378e9a8b5d3680c",
+      "subject": "Keep large Inkling prefill rows out of automatic registration",
+      "sha256": "7c64da4194fd6590ff2388262268ddc9857bc39c6139617b68d27b77525933ed",
+      "tree": "8da73e26b1679f6cfa14d276b0c87b3858864c7e"
+    },
+    {
+      "file": "04-aaa59cee5bff.patch",
+      "commit": "aaa59cee5bff2cca8a8c0dbd4cd05a4ead3ca773",
+      "subject": "Exercise both staging allocation failures and chunk boundaries",
+      "sha256": "10da614956c171f7031cb47c991f7f05840e908052db446e8b6497b76a6b8e58",
+      "tree": "0b3b97e3b3ff95debd786a3e58d29baf5f04d2d1"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+  chunk 0: mean KLD 0.005295, same top 98.82%  (99.8 tok/s so far)
+  chunk 1: mean KLD 0.010931, same top 98.04%  (108.4 tok/s so far)
+  chunk 2: mean KLD 0.004921, same top 98.04%  (111.4 tok/s so far)
+  chunk 3: mean KLD 0.030937, same top 90.98%  (113.1 tok/s so far)
+  chunk 4: mean KLD 0.016110, same top 94.90%  (114.2 tok/s so far)
+  chunk 5: mean KLD 0.031067, same top 90.59%  (114.9 tok/s so far)
+  chunk 6: mean KLD 0.012965, same top 97.65%  (115.4 tok/s so far)
+  chunk 7: mean KLD 0.016965, same top 94.12%  (115.8 tok/s so far)
+RESULT positions 2040
+  Mean KLD: 0.016149 +- 0.000969
+  Median KLD: 0.002617
+  99.0% KLD: 0.186412
+  Maximum KLD: 0.759612
+  Same top p: 95.392 %
+  PPL(ours) 3.5954  PPL(base) 3.5825  RMS dp 3.3152 %
+KLD GATE FAIL (mean <= 0.01, same top >= 95%)

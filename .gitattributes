@@ -1,0 +1,3 @@
+*.patch -text -diff
+*.csv -text whitespace=cr-at-eol
+*.out -text

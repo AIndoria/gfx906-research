@@ -1,0 +1,5 @@
+load: special_eos_id is not in special_eog_ids - the tokenizer config may be incorrect
+weights: 169 matrices + 574 arrays, 17.19 GB on the device, 6.0 s
+inkling: KV cache q8_0 (q.k f32)
+inkling: MoE MMQ on (gate_up 16, down 16 columns an item)
+solo slot 0 step 2 logit 0: expected -0x1.31fbe6p+3, got -0x1.2f666cp+3

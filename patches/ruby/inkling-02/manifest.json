@@ -1,0 +1,33 @@
+{
+  "id": "inkling-02",
+  "base": "9761cca71b00846c329a67b536b8055e854975f4",
+  "tip": "0f97b9273cc9722a2edcd138adb7ab9514294ed9",
+  "status": "experimental",
+  "upstream": "Based on v2.2.0",
+  "requires": [
+    "inkling-01 already included in v2.2.0"
+  ],
+  "patches": [
+    {
+      "file": "01-7a882e1355c7.patch",
+      "commit": "7a882e1355c752970f0e387c53ca2c1622094e01",
+      "subject": "Mix one Inkling residual query per wave during decode",
+      "sha256": "3f2976362e828d3057a3dc40986a2d26404ef6dc795a77517a2fcf7a187a6bb5",
+      "tree": "8c41e4a1a958c1ec4d1f55152f6cb5c4381d02f6"
+    },
+    {
+      "file": "02-1a3424581183.patch",
+      "commit": "1a3424581183541c23a103877aa3c111143764cc",
+      "subject": "Read Inkling q8 attention bias early and exchange dot products within quads",
+      "sha256": "be59e50b5fccf1f8715134404f064aeff9c6ec358ea34f1ed5925a559cf6fcbd",
+      "tree": "fdf2f4e2a5d2ec1bb2228f6012e1c46dbf6438e3"
+    },
+    {
+      "file": "03-0f97b9273cc9.patch",
+      "commit": "0f97b9273cc9722a2edcd138adb7ab9514294ed9",
+      "subject": "Check Inkling solo and batch logits across binaries against a saved baseline",
+      "sha256": "c841a8fe1503475a48ad2ada1f97e5546ac8fd58a68ef79be338b34852dd63e2",
+      "tree": "4da0295fcc1d658c939c241320d1de8cdfef3040"
+    }
+  ]
+}

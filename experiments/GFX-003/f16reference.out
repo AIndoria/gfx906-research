@@ -1,0 +1,15 @@
+weights: 169 matrices + 574 arrays, 17.19 GB on the device, 6.1 s
+kld: /models/Inkling-2-Mini-UD-Q4_K_XL.gguf vs /kld
+  n_ctx 512, 4 chunks (running 4), vocab 200058, add_bos 0, scored 255 per chunk (from position 256)
+  chunk 0: mean KLD 0.001558, same top 99.22%  (83.1 tok/s so far)
+  chunk 1: mean KLD 0.004469, same top 97.65%  (87.9 tok/s so far)
+  chunk 2: mean KLD 0.001152, same top 99.22%  (89.6 tok/s so far)
+  chunk 3: mean KLD 0.004904, same top 97.65%  (90.4 tok/s so far)
+RESULT positions 1020
+  Mean KLD: 0.003021 +- 0.000240
+  Median KLD: 0.000198
+  99.0% KLD: 0.038802
+  Maximum KLD: 0.073651
+  Same top p: 98.431 %
+  PPL(ours) 2.4992  PPL(base) 2.4867  RMS dp 1.2999 %
+KLD GATE PASS (mean <= 0.01, same top >= 95%)

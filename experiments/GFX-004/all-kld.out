@@ -1,0 +1,20 @@
+qwen4: G9_R11_PACK=1 active (21390950400 repacked bytes)
+qwen4: G9_R6_HC=1 active (one-card Q8_0 mixer, first nt=1)
+qwen4: G9_R5_ROUTER=1 active (first layer 0, nt=1, bit check=0)
+qwen4: G9_R8_FUSE=1 active (attention, 1..5 columns)
+  chunk 0: mean KLD 0.005295, same top 98.82%  (105.6 tok/s so far)
+  chunk 1: mean KLD 0.010931, same top 98.04%  (115.6 tok/s so far)
+  chunk 2: mean KLD 0.004921, same top 98.04%  (119.9 tok/s so far)
+  chunk 3: mean KLD 0.030937, same top 90.98%  (121.9 tok/s so far)
+  chunk 4: mean KLD 0.016110, same top 94.90%  (123.2 tok/s so far)
+  chunk 5: mean KLD 0.031067, same top 90.59%  (123.9 tok/s so far)
+  chunk 6: mean KLD 0.012965, same top 97.65%  (124.6 tok/s so far)
+  chunk 7: mean KLD 0.016965, same top 94.12%  (125.1 tok/s so far)
+RESULT positions 2040
+  Mean KLD: 0.016149 +- 0.000969
+  Median KLD: 0.002617
+  99.0% KLD: 0.186412
+  Maximum KLD: 0.759612
+  Same top p: 95.392 %
+  PPL(ours) 3.5954  PPL(base) 3.5825  RMS dp 3.3152 %
+KLD GATE FAIL (mean <= 0.01, same top >= 95%)

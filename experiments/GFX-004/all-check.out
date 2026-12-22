@@ -1,0 +1,5 @@
+qwen4: G9_R11_PACK=1 active (21390950400 repacked bytes)
+qwen4: G9_R6_HC=1 active (one-card Q8_0 mixer, first nt=1)
+qwen4: G9_R5_ROUTER=1 active (first layer 0, nt=1, bit check=1)
+qwen4: G9_R8_FUSE=1 active (attention, 1..5 columns)
+check-n: 0 of 24 columns differ from decode() (max |diff| 0) -> PASS

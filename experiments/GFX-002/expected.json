@@ -1,0 +1,229 @@
+{
+  "arms": {
+    "control": {
+      "wall_s": 108.336,
+      "rounds_s": [
+        35.506,
+        35.485,
+        37.341
+      ],
+      "generated": 5113,
+      "tps": 47.196,
+      "board_j": 14904.148,
+      "worst_gap_ms": 12160.23,
+      "median_visible_s": 34.538,
+      "p95_s": 35.506,
+      "slowest_cold_reader_s": 18.458,
+      "return_tokens": 31387,
+      "reused": 134,
+      "reader_reuse": 0
+    },
+    "d1": {
+      "wall_s": 114.656,
+      "rounds_s": [
+        37.218,
+        37.145,
+        40.291
+      ],
+      "generated": 5113,
+      "tps": 44.594,
+      "board_j": 15827.658,
+      "worst_gap_ms": 228.003,
+      "median_visible_s": 16.592,
+      "p95_s": 28.623,
+      "slowest_cold_reader_s": 28.521,
+      "return_tokens": 31387,
+      "reused": 134,
+      "reader_reuse": 0
+    },
+    "d2": {
+      "wall_s": 68.477,
+      "rounds_s": [
+        36.06,
+        14.54,
+        17.871
+      ],
+      "generated": 5113,
+      "tps": 74.668,
+      "board_j": 9408.072,
+      "worst_gap_ms": 12133.528,
+      "median_visible_s": 16.895,
+      "p95_s": 18.625,
+      "slowest_cold_reader_s": 18.625,
+      "return_tokens": 31387,
+      "reused": 30346,
+      "reader_reuse": 30212
+    },
+    "combined": {
+      "wall_s": 69.197,
+      "rounds_s": [
+        36.675,
+        14.79,
+        17.728
+      ],
+      "generated": 5113,
+      "tps": 73.891,
+      "board_j": 9315.058,
+      "worst_gap_ms": 464.572,
+      "median_visible_s": 16.421,
+      "p95_s": 19.245,
+      "slowest_cold_reader_s": 27.995,
+      "return_tokens": 31387,
+      "reused": 30279,
+      "reader_reuse": 30212
+    },
+    "fixed": {
+      "wall_s": 69.729,
+      "rounds_s": [
+        37.061,
+        14.842,
+        17.823
+      ],
+      "generated": 5113,
+      "tps": 73.327,
+      "board_j": 9530.84,
+      "worst_gap_ms": 226.453,
+      "median_visible_s": 16.401,
+      "p95_s": 19.285,
+      "slowest_cold_reader_s": 28.315,
+      "return_tokens": 31387,
+      "reused": 30279,
+      "reader_reuse": 30212
+    },
+    "auto": {
+      "wall_s": 69.985,
+      "rounds_s": [
+        37.106,
+        14.916,
+        17.96
+      ],
+      "generated": 5113,
+      "tps": 73.058,
+      "board_j": 9472.066,
+      "worst_gap_ms": 200.238,
+      "median_visible_s": 16.983,
+      "p95_s": 25.9,
+      "slowest_cold_reader_s": 28.54,
+      "return_tokens": 31387,
+      "reused": 30279,
+      "reader_reuse": 30212
+    },
+    "sliced": {
+      "wall_s": 70.288,
+      "rounds_s": [
+        37.426,
+        14.944,
+        17.914
+      ],
+      "generated": 5113,
+      "tps": 72.744,
+      "board_j": 9532.724,
+      "worst_gap_ms": 200.788,
+      "median_visible_s": 16.665,
+      "p95_s": 19.669,
+      "slowest_cold_reader_s": 28.627,
+      "return_tokens": 31387,
+      "reused": 30279,
+      "reader_reuse": 30212
+    },
+    "pool": {
+      "wall_s": 70.349,
+      "rounds_s": [
+        37.479,
+        14.891,
+        17.976
+      ],
+      "generated": 5113,
+      "tps": 72.68,
+      "board_j": 9500.468,
+      "worst_gap_ms": 200.447,
+      "median_visible_s": 16.716,
+      "p95_s": 19.724,
+      "slowest_cold_reader_s": 28.712,
+      "return_tokens": 31387,
+      "reused": 30279,
+      "reader_reuse": 30212
+    },
+    "long": {
+      "wall_s": 280.494,
+      "rounds_s": [
+        241.91,
+        11.907,
+        14.651,
+        12.022
+      ],
+      "generated": 4836,
+      "tps": 17.241,
+      "board_j": 38820.141,
+      "worst_gap_ms": 258.015,
+      "median_visible_s": 11.876,
+      "p95_s": 107.605,
+      "slowest_cold_reader_s": 121.367,
+      "return_tokens": 341040,
+      "reused": 339904,
+      "reader_reuse": 314806
+    },
+    "long_yield": {
+      "wall_s": 279.223,
+      "rounds_s": [
+        240.78,
+        11.849,
+        14.611,
+        11.98
+      ],
+      "generated": 4836,
+      "tps": 17.319,
+      "board_j": 38608.16,
+      "worst_gap_ms": 183.184,
+      "median_visible_s": 11.845,
+      "p95_s": 106.974,
+      "slowest_cold_reader_s": 120.973,
+      "return_tokens": 341040,
+      "reused": 339904,
+      "reader_reuse": 314806
+    },
+    "long_pool": {
+      "wall_s": 281.241,
+      "rounds_s": [
+        242.143,
+        12.047,
+        14.79,
+        12.256
+      ],
+      "generated": 4836,
+      "tps": 17.195,
+      "board_j": 38927.098,
+      "worst_gap_ms": 183.796,
+      "median_visible_s": 11.937,
+      "p95_s": 107.881,
+      "slowest_cold_reader_s": 121.312,
+      "return_tokens": 341040,
+      "reused": 339904,
+      "reader_reuse": 314806
+    },
+    "long_plus": {
+      "wall_s": 281.742,
+      "rounds_s": [
+        242.401,
+        12.093,
+        14.891,
+        12.353
+      ],
+      "generated": 4836,
+      "tps": 17.165,
+      "board_j": 38889.387,
+      "worst_gap_ms": 183.901,
+      "median_visible_s": 12.103,
+      "p95_s": 107.928,
+      "slowest_cold_reader_s": 121.481,
+      "return_tokens": 341040,
+      "reused": 339904,
+      "reader_reuse": 314806
+    }
+  },
+  "minimum_MiB_for_this_rotation": 4160,
+  "returns_s": {
+    "4096": 74.88,
+    "4160": 1.694
+  }
+}

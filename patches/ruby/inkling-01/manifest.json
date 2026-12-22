@@ -1,0 +1,52 @@
+{
+  "id": "inkling-01",
+  "base": "a6a15b8eaf7ec9cfb6f6ff5bb16fb8317e71892e",
+  "tip": "0c79603b5d821465252850fe0b1b3127b9ca038b",
+  "status": "historical",
+  "upstream": "Upstreamed via #40 in v2.2.0",
+  "requires": [],
+  "patches": [
+    {
+      "file": "01-566e85df6a04.patch",
+      "commit": "566e85df6a04e7a5f9e01b26cb51e02df90a00d3",
+      "subject": "Group Inkling gate and up expert projections across decode rows",
+      "sha256": "a7aa8b9d0c640e95e8450928cbb1f31d771c12437b9c45f844e98835f6b43109",
+      "tree": "61b18b25f6a295638b09b1820cb862e91861b2bb"
+    },
+    {
+      "file": "02-564342981c1f.patch",
+      "commit": "564342981c1f9b75db93353bcf356f6320876e0d",
+      "subject": "Share each 2304-wide router row across active Inkling slots",
+      "sha256": "2370ff72fd78506b1375858261ad7a663ade20eb212760d789ea4c8d3576e77e",
+      "tree": "63bf554b76cfdda438f3c4b627d6a522aa77f943"
+    },
+    {
+      "file": "03-f73bfaffed18.patch",
+      "commit": "f73bfaffed18255b1f8463f75c353da413bc0b80",
+      "subject": "Parallelize ranking the eight winners of Inkling's 128-expert router",
+      "sha256": "44d03f49fecf16ce67443443a86fbbe8f9b740f8fea74ffc46f74d287aaa30b0",
+      "tree": "7737f63ae3115f60328e43b80355da6777205961"
+    },
+    {
+      "file": "04-f3c8eac620ed.patch",
+      "commit": "f3c8eac620edf31cd75bcf74793a23845e68e492",
+      "subject": "Specialize common Inkling depth mixer reductions",
+      "sha256": "83933f01809eb59f8160b172e2cdacb1fe08ac6e266bedcbfd78c6eaf3aacec5",
+      "tree": "d45f5cd24327245990d347e7add31fd6530bd110"
+    },
+    {
+      "file": "05-4ceb6e9dcba4.patch",
+      "commit": "4ceb6e9dcba4b14d15d66aaa1a0dd722e3386cbe",
+      "subject": "Batch top-k selection and merge sorted block results across Inkling rows",
+      "sha256": "c6a88bd12e9e6676769eb833c128a5aef6b9ccd1b7fa0fa27fb189dce05dc93c",
+      "tree": "05590462804abe88d4363f8e29f525be3e9d0219"
+    },
+    {
+      "file": "06-0c79603b5d82.patch",
+      "commit": "0c79603b5d821465252850fe0b1b3127b9ca038b",
+      "subject": "Check Inkling top-K selection through eight active rows",
+      "sha256": "5050c4a65032b1dfd68d25bac08c47dfcf453b26c959dac100aecaf95102e77c",
+      "tree": "c7cb7a00093ebc023c20ad4092f1928f17f6034e"
+    }
+  ]
+}
