@@ -1,0 +1,17 @@
+{
+  "id": "inkling-slot-edits",
+  "base": "cd3526bbe6cc3eca7c97c3db8a50f19a453c0e93",
+  "tip": "a8b49c008449e76459645a6032a28b65d95d154a",
+  "status": "historical",
+  "upstream": "Landed under a new commit in v2.1.1 via 66af97f (PR #30)",
+  "requires": [],
+  "patches": [
+    {
+      "file": "01-a8b49c008449.patch",
+      "commit": "a8b49c008449e76459645a6032a28b65d95d154a",
+      "subject": "Honor --edit-checkpoint on multi-slot Inkling servers",
+      "sha256": "292e9277218091f7a3cb8f1912ef360fd20c0aa13edede40bcd7e4376f58c087",
+      "tree": "f75a5b1ac52e209ac79f99e7a8f4a2f5ea37745d"
+    }
+  ]
+}

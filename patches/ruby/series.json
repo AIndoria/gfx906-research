@@ -1,5 +1,47 @@
 [
   {
+    "id": "inkling-stream",
+    "base": "85a1ab277e9a147bf334092887b26268d9729205",
+    "tip": "1339cbe271785cc51b88df805ddd2be1e4fb6b5f",
+    "status": "historical",
+    "upstream": "Landed under a new commit in v1.1.7 via a9cffee (PR #12)",
+    "requires": []
+  },
+  {
+    "id": "checkpoint-allocation",
+    "base": "7298755a6458cfa71a5c231b44dd2d10ed7f48c9",
+    "tip": "d81ac9d6242a0c07c49707c88a0f79d9219fb74a",
+    "status": "historical",
+    "upstream": "Landed under a new commit in v2.0 via f1bc9dc (PR #16)",
+    "requires": []
+  },
+  {
+    "id": "editable-prefix",
+    "base": "c84ea0251da930cb02c3b04d2063b6fb07a4ba25",
+    "tip": "06a3e9c0607dd5a22f020c9986a45403b058fa69",
+    "status": "historical",
+    "upstream": "Landed under a new commit in v2.0.1 via 51b10a9 (PR #17)",
+    "requires": [
+      "inkling-vision already included in the base at c84ea02"
+    ]
+  },
+  {
+    "id": "inkling-vision",
+    "base": "7233abe5bda9aed0e7bd7344323a8e21ec5bdd06",
+    "tip": "c84ea0251da930cb02c3b04d2063b6fb07a4ba25",
+    "status": "historical",
+    "upstream": "Merged in v2.0.1 via c84ea02 (PR #21)",
+    "requires": []
+  },
+  {
+    "id": "inkling-slot-edits",
+    "base": "cd3526bbe6cc3eca7c97c3db8a50f19a453c0e93",
+    "tip": "a8b49c008449e76459645a6032a28b65d95d154a",
+    "status": "historical",
+    "upstream": "Landed under a new commit in v2.1.1 via 66af97f (PR #30)",
+    "requires": []
+  },
+  {
     "id": "upload-01",
     "base": "aeb5fd948a1c4f1ca30e17f0980e5795f43ef688",
     "tip": "aaa59cee5bff2cca8a8c0dbd4cd05a4ead3ca773",
@@ -24,5 +66,13 @@
     "requires": [
       "inkling-01 already included in v2.2.0"
     ]
+  },
+  {
+    "id": "prompt-grouping",
+    "base": "9761cca71b00846c329a67b536b8055e854975f4",
+    "tip": "f9d6a2e0d0747daff47fef349b0f581835b5c22e",
+    "status": "experimental",
+    "upstream": "Proposed in #56 against v2.2.0",
+    "requires": []
   }
 ]

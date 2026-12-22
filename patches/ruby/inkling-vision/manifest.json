@@ -1,0 +1,17 @@
+{
+  "id": "inkling-vision",
+  "base": "7233abe5bda9aed0e7bd7344323a8e21ec5bdd06",
+  "tip": "c84ea0251da930cb02c3b04d2063b6fb07a4ba25",
+  "status": "historical",
+  "upstream": "Merged in v2.0.1 via c84ea02 (PR #21)",
+  "requires": [],
+  "patches": [
+    {
+      "file": "01-c84ea0251da9.patch",
+      "commit": "c84ea0251da930cb02c3b04d2063b6fb07a4ba25",
+      "subject": "Support still images on Inkling 2 Mini",
+      "sha256": "70246deb2627a3c7b27c59b4b59ff5736639cfd021f02ec687c59b4d3d3b10c6",
+      "tree": "e1c5af2417b265b20dc96f55bf75a8d7732fb734"
+    }
+  ]
+}

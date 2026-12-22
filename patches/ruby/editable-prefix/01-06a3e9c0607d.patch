@@ -1,0 +1,426 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c52a7cde7987bcb6b6fb5ed0a033e66c1e83b087..6b321fb87d72e4de3b03f708e38fc1ea047a9a9d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -83,6 +83,7 @@ function(g9_tool name)
+ endfunction()
+ 
+ g9_tool(g9-info)
++g9_tool(g9-checkpoint-test)
+ g9_tool(g9-repack-test)
+ g9_tool(g9-mvtest)
+ g9_tool(g9-dqtest)
+diff --git a/src/core/ckpt.cpp b/src/core/ckpt.cpp
+index a2d7e86a4697e9345ef9e97f7f2d94f2f62fe0bd..7ebf7222fc316ef7ddd85a8def8c92b98492f7c2 100644
+--- a/src/core/ckpt.cpp
++++ b/src/core/ckpt.cpp
+@@ -19,11 +19,16 @@ CheckpointStore::~CheckpointStore() {
+ }
+ 
+ void CheckpointStore::clear() {
+-    for (auto & it : items_) {
++    discard_from(0);
++}
++
++void CheckpointStore::discard_from(size_t first_length) {
++    items_.remove_if([&](const Item & it) {
++        if (it.prefix.size() < first_length) return false;
+         if (it.vram) free_vram_.push_back(it.vram);
+         if (it.host) { (void) hipHostFree(it.host); host_used_ -= per_; }
+-    }
+-    items_.clear();
++        return true;
++    });
+ }
+ 
+ void CheckpointStore::copy_out(void * dst, hipMemcpyKind k, hipStream_t s) {
+@@ -54,14 +59,23 @@ void * CheckpointStore::alloc_host() {
+     return p;
+ }
+ 
+-void CheckpointStore::save(const std::vector<int32_t> & prefix, hipStream_t s, const std::string & ident) {
+-    // the same prefix and ident again: refresh it (same tokens with another ident is another checkpoint)
++void CheckpointStore::save(const std::vector<int32_t> & prefix, hipStream_t s, const std::string & ident, bool before_tail) {
++    // Refresh only if the state belongs to the same tokens and image spans.
+     for (auto it = items_.begin(); it != items_.end(); ++it)
+-        if (it->prefix == prefix && it->ident == ident) { items_.splice(items_.begin(), items_, it); return; }
++        if (it->prefix == prefix && it->ident == ident) {
++            if (!before_tail) it->before_tail = false;
++            items_.splice(items_.begin(), items_, it);
++            return;
++        }
+     Item item;
++    if (before_tail) {   // the previous before-tail checkpoint: replaced in its own buffer
++        auto old = std::find_if(items_.begin(), items_.end(), [](const Item & i) { return i.before_tail; });
++        if (old != items_.end()) { item = std::move(*old); items_.erase(old); }
++    }
+     item.prefix = prefix;
+     item.ident = ident;
+-    if (free_vram_.empty() && !items_.empty()) {
++    item.before_tail = before_tail;
++    if (!item.vram && !item.host && free_vram_.empty() && !items_.empty()) {
+         // demote the least recently used VRAM checkpoint to host (or drop it when the host budget is spent)
+         for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
+             if (!it->vram) continue;
+@@ -78,11 +92,13 @@ void CheckpointStore::save(const std::vector<int32_t> & prefix, hipStream_t s, c
+             break;
+         }
+     }
+-    if (!free_vram_.empty()) {
+-        item.vram = free_vram_.back();
+-        free_vram_.pop_back();
++    if (!item.vram && !item.host) {
++        if (!free_vram_.empty()) { item.vram = free_vram_.back(); free_vram_.pop_back(); }
++        else item.host = alloc_host();
++    }
++    if (item.vram) {
+         copy_out(item.vram, hipMemcpyDeviceToDevice, s);
+-    } else if ((item.host = alloc_host())) {
++    } else if (item.host) {
+         copy_out(item.host, hipMemcpyDeviceToHost, s);
+         sync_all(s);
+     } else {
+diff --git a/src/core/ckpt.h b/src/core/ckpt.h
+index 76928c8e297bfa41629ac613f435ac338ddcece0..633ac31c6d0f9868376ddb36a0bcee9cc63689fa 100644
+--- a/src/core/ckpt.h
++++ b/src/core/ckpt.h
+@@ -28,7 +28,34 @@ public:
+     // snapshot the regions as the state after `prefix` (all tokens fed so far). `ident`: what else the state depends
+     // on beyond the tokens (Inkling: the image spans below the prefix, by full identity); it stays with the bytes
+     // through refresh, host spill and eviction. A checkpoint is the same one only if prefix and ident both match.
+-    void save(const std::vector<int32_t> & prefix, hipStream_t s, const std::string & ident = {});
++    void save(const std::vector<int32_t> & prefix, hipStream_t s, const std::string & ident = {}, bool before_tail = false);
++
++    // --edit-checkpoint: feed tokens [from, size - 1) with a second checkpoint before the prompt's editable end, for clients
++    // that edit the last message. The caller feeds the last token separately for the next logits. Checkpoints past `from`
++    // are dropped first: the KV rows from there on are rewritten, and a snapshot taken over rows fed in other chunks would no
++    // longer match them even for the same token ids. Off (the release path), the server feeds [from, size - 1) in one range.
++    template<class Feed, class Prepare>
++    void prefill(const std::vector<int32_t> & tokens, int from, hipStream_t s, Feed feed, Prepare prepare,
++                 const std::function<std::string(size_t)> & identity = {}) {
++        discard_from((size_t) from + 1);
++        const int end = (int) tokens.size() - 1;
++        if (from >= end) return;
++        // leave 128 .. 255 tokens for a changing suffix on long prompts, the cut aligned so that small edits on successive
++        // turns reuse the same checkpoint
++        int cut = end < 256 ? end / 2 : (end / 128 - 1) * 128;
++        while (cut > from && tokens[cut - 1] < 0 && tokens[cut] < 0) --cut;   // an image is one span of negative ids: not cut
++        auto snapshot = [&](int n, bool before_tail) {
++            prepare();
++            save({tokens.begin(), tokens.begin() + n}, s, identity ? identity(n) : std::string{}, before_tail);
++        };
++        if (cut > from) {
++            feed(from, cut);
++            snapshot(cut, true);
++            from = cut;
++        }
++        feed(from, end);
++        snapshot(end, false);
++    }
+     // restore the longest checkpoint with an empty ident whose prefix is a prefix of `tokens` (strictly shorter or
+     // equal); returns its length, 0 if none (state untouched then)
+     size_t restore_longest(const std::vector<int32_t> & tokens, hipStream_t s);
+@@ -39,7 +66,8 @@ public:
+     size_t count() const { return items_.size(); }
+ 
+ private:
+-    struct Item { std::vector<int32_t> prefix; std::string ident; void * vram = nullptr; void * host = nullptr; };
++    struct Item { std::vector<int32_t> prefix; std::string ident; void * vram = nullptr; void * host = nullptr; bool before_tail = false; };
++    void discard_from(size_t first_length);
+     void * alloc_host();
+     void copy_out(void * dst, hipMemcpyKind k, hipStream_t s);
+     void copy_in(const void * src, hipMemcpyKind k, hipStream_t s);
+diff --git a/tests/edited_prefix.py b/tests/edited_prefix.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec842d338b77f496fc6447b3692ad24c159aeaf2
+--- /dev/null
++++ b/tests/edited_prefix.py
+@@ -0,0 +1,65 @@
++"""Check one idle, single-slot g9-server with its loaded model. Pass the server's base URL."""
++import argparse
++import json
++from urllib.request import Request, urlopen
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("url")
++    args = parser.parse_args()
++    base = args.url.rstrip("/")
++    with urlopen(base + "/v1/models", timeout=30) as response:
++        model = json.load(response)["data"][0]["id"]
++
++    def send(messages, max_tokens=64):
++        body = {"model": model, "messages": messages, "temperature": 0, "max_tokens": max_tokens,
++                "stream": False}
++        req = Request(base + "/v1/chat/completions", data=json.dumps(body).encode(),
++                      headers={"Content-Type": "application/json"})
++        with urlopen(req, timeout=240) as response:
++            res = json.load(response)
++        choice = res["choices"][0]
++        reply = (choice["message"], choice["finish_reason"], res["usage"]["completion_tokens"])
++        return reply, res["usage"]["prompt_tokens"], res["timings"]
++
++    def user(text):
++        return [{"role": "user", "content": text}]
++
++    def reference(messages):
++        # A short intervening request overwrites the live slot. The template may still share its header.
++        _, reset_tokens, _ = send(user("Reset."), max_tokens=1)
++        reply, count, timing = send(messages)
++        assert timing["cache_n"] <= reset_tokens + 1, ("reference reused the log", timing)
++        return reply, count, timing
++
++    for lines in (24, 1024):
++        log = "".join(f"Step {i}: verified.\n" for i in range(lines))
++        a = user(log + "Current status: pending. Reply with the status only.")
++        b = user(log + "Current status: complete. Reply with the status only.")
++        control, count, control_timing = reference(b)
++        send(user("Reset."), max_tokens=1)
++        _, prime_count, _ = send(a)
++        warm, _, warm_timing = send(b)
++        reused = warm_timing["cache_n"]
++        minimum = max(1, prime_count // 3)
++        if lines == 1024:
++            minimum = min(prime_count, count) - 256
++        assert minimum <= reused < min(prime_count, count), ("edited", reused, minimum)
++        assert warm == control, ("edited reply differs from reference", warm, control)
++        same, _, repeat_timing = send(b)
++        exact = repeat_timing["cache_n"]
++        assert exact == count - 1 and same == control, ("identical", exact, count)
++        follow = b + [control[0], {"role": "user", "content": "Repeat the status."}]
++        warm_append, _, append_timing = send(follow)
++        appended = append_timing["cache_n"]
++        assert appended >= count - 1, ("appended", appended, count)
++        control_append, _, _ = reference(follow)
++        assert warm_append == control_append, ("appended reply differs from reference", warm_append, control_append)
++        print(f"{lines} log entries: {reused}/{count} reused after edit, {exact} on repeat, "
++              f"{appended} on append. Prefill {control_timing['prompt_ms']:.0f} ms reference, "
++              f"{warm_timing['prompt_ms']:.0f} ms edited. Greedy replies match.")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/g9-checkpoint-test.cpp b/tools/g9-checkpoint-test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f3ee47a3857a36c55efa794ae2f25687b60693c
+--- /dev/null
++++ b/tools/g9-checkpoint-test.cpp
+@@ -0,0 +1,117 @@
++// Run with a HIP device. Each state word summarizes exactly the tokens fed so far.
++#include "ckpt.h"
++#include <algorithm>
++#include <cstdio>
++#include <numeric>
++#include <stdexcept>
++
++using namespace g9;
++
++static uint32_t digest(uint32_t state, const std::vector<int32_t> & tokens, int a, int e) {
++    while (a < e) state = state * 16777619u ^ (uint32_t) tokens[a++];
++    return state;
++}
++
++static void check(bool ok, const char * what) {
++    if (!ok) throw std::runtime_error(what);
++}
++
++struct Session {
++    uint32_t * device = nullptr;
++    std::vector<int32_t> current;
++    CheckpointStore store;
++    Session(int slots, size_t host_budget) : store({{allocate(), sizeof(uint32_t)}}, slots, host_budget) {}
++    ~Session() { G9_CK(hipFree(device)); }
++
++    uint32_t * allocate() {
++        void * p = nullptr;
++        G9_CK(hipMalloc(&p, sizeof(*device)));
++        device = static_cast<uint32_t *>(p);
++        return device;
++    }
++
++    int prompt(const std::vector<int32_t> & tokens) {
++        size_t common = std::mismatch(current.begin(), current.end(), tokens.begin(), tokens.end()).first - current.begin();
++        common = std::min(common, tokens.size() - 1);
++        const int reused = (int) store.restore_longest({tokens.begin(), tokens.begin() + common}, nullptr);
++        uint32_t state = 0;
++        if (reused) G9_CK(hipMemcpy(&state, device, sizeof(state), hipMemcpyDeviceToHost));
++        check(state == digest(0, tokens, 0, reused), "restored state belongs to a different prefix");
++        int pos = reused;
++        auto feed = [&](int a, int e) {
++            check(pos == a && e > a, "skipped, repeated or empty prefill range");
++            check(!(a && tokens[a - 1] < 0 && tokens[a] < 0), "cut an image");
++            state = digest(state, tokens, a, e);
++            G9_CK(hipMemcpy(device, &state, sizeof(state), hipMemcpyHostToDevice));
++            pos = e;
++        };
++        store.prefill(tokens, reused, nullptr, feed, [] {});
++        feed(pos, (int) tokens.size());
++        check(state == digest(0, tokens, 0, tokens.size()), "warm continuation differs from cold");
++        current = tokens;
++        // The generated suffix advances the model beyond the saved prompt.
++        current.push_back(123456);
++        return reused;
++    }
++};
++
++// The full-attention rows belong to the current branch. A checkpoint from an older
++// branch can have the same token IDs even though prefill rebuilt its rows in different chunks.
++static void test_recomputed_prefix(int device_slots, size_t host_budget) {
++    Session s(device_slots, host_budget);
++    std::vector<int32_t> first(521, 7), other(441, 7), longer(530, 7);
++    first[520] = 8;
++    other[300] = 9;
++    check(s.prompt(first) == 0, "first branch");               // saves 384 and 520
++    check(s.prompt(other) == 0, "second branch");              // saves 256 and 440
++    check(s.prompt(longer) == 256, "recompute from 256");      // saves 384 and 529
++    longer[520] = 10;
++    check(s.prompt(longer) == 384, "restored an old checkpoint over recomputed KV rows");
++}
++
++int main() {
++    test_recomputed_prefix(4, 0);
++    test_recomputed_prefix(1, 64);
++    for (size_t host_budget : {size_t(0), size_t(64)}) {
++        Session s(2, host_budget);
++        std::vector<int32_t> tokens(19874);
++        std::iota(tokens.begin(), tokens.end(), 7);
++        check(s.prompt(tokens) == 0, "cold prompt");
++        check(s.prompt(tokens) == 19873, "identical prompt");
++        auto edited = tokens;
++        edited[19854] = 123;
++        check(s.prompt(edited) == 19712, "Qwen4 edited tail");
++        check(s.prompt(tokens) == 19712, "returned to an overwritten branch");
++        check(s.prompt(edited) == 19712, "second branch edit");
++        edited.push_back(333);
++        check(s.prompt(edited) == 19873, "appended turn");
++        std::fill(tokens.begin(), tokens.end(), 12);
++        tokens.resize(18453);
++        check(s.prompt(tokens) == 0, "unrelated prompt reused stale KV");
++        tokens[18438] = 123;
++        check(s.prompt(tokens) == 18304, "Inkling edited tail");
++        tokens.resize(547);
++        std::iota(tokens.begin(), tokens.end(), 1);
++        s.prompt(tokens);
++        tokens.resize(651);
++        tokens[460] = 123;
++        check(s.prompt(tokens) == 384, "short working log edit");
++        tokens.resize(1);
++        check(s.prompt(tokens) == 0, "one token must produce fresh logits");
++        s.store.clear();
++        check(s.store.count() == 0, "clear retained an entry");
++        tokens.resize(500, 13);
++        std::fill(tokens.begin() + 220, tokens.begin() + 320, -5);
++        s.prompt(tokens);  // nominal checkpoint 256 falls inside the image
++        tokens[410] = 44;
++        check(s.prompt(tokens) == 220, "checkpoint did not move to image boundary");
++    }
++    {
++        Session s(1, 0);
++        std::vector<int32_t> tokens(600, 22);
++        s.prompt(tokens);
++        check(s.store.count() == 1 && s.prompt(tokens) == 599, "one-buffer cache lost prompt end");
++    }
++    std::puts("PASS checkpoint restore and cold-state parity");
++    return 0;
++}
+diff --git a/tools/g9-ckpt-image-test.cpp b/tools/g9-ckpt-image-test.cpp
+index 7ad4aa1da2ca9ddb9d7916e495b8a01fa87d18af..c46d956b0bdb2b431f897b19a8b581578ed0fa2c 100644
+--- a/tools/g9-ckpt-image-test.cpp
++++ b/tools/g9-ckpt-image-test.cpp
+@@ -78,6 +78,24 @@ int main() {
+             set_state(0); check(c.name, "unchanged A, edited question: restore", k.restore(Q2, {A}), P.size(), 11, keep);
+             set_state(0); check_miss(c.name, "B against A's checkpoint", k.restore(Q1, {B}));
+         }
++        {   // both snapshots from --edit-checkpoint must identify the image in their prefix
++            CheckpointStore ck({{g_dev, NB}}, c.n_vram, c.host);
++            Caller k{ck};
++            std::vector<int32_t> tokens = P;
++            tokens.resize(600, 9);   // cut 384, end 599, image ends at 7
++            for (const ImgKey & image : {A, B}) {
++                const int v = image.id == ha ? 11 : 22;
++                const ImgKey & other = v == 11 ? B : A;
++                ck.prefill(tokens, 0, g_s, [&](int, int) { set_state(v); }, [] {},
++                           [&](size_t n) { return img_ident({image}, n); });
++                for (size_t n : {size_t(384), size_t(599)}) {
++                    const std::vector<int32_t> pre(tokens.begin(), tokens.begin() + n);
++                    set_state(0); check(c.name, "edited snapshot: matching image", k.restore(pre, {image}), n, v, true);
++                    set_state(0); check_miss(c.name, "edited snapshot: other image", k.restore(pre, {other}));
++                    set_state(0); check_miss(c.name, "edited snapshot: empty identity", ck.restore_longest(pre, g_s));
++                }
++            }
++        }
+         {   // text and images in one store; more checkpoints than VRAM slots (spill, LRU)
+             CheckpointStore ck({{g_dev, NB}}, c.n_vram, c.host);
+             Caller k{ck};
+diff --git a/tools/g9-server.cpp b/tools/g9-server.cpp
+index d8e49af753b49357467eb23bd6d0ac1640e8219e..abdbe5d565f4980ceb6799cfebb73672f362b391 100644
+--- a/tools/g9-server.cpp
++++ b/tools/g9-server.cpp
+@@ -209,6 +209,10 @@ struct GenEngine {
+ // main() sets both from mtp_settings() (mtp_head.h).
+ static int draft_vocab = 0;
+ static float mtp_gap = 0;
++// --edit-checkpoint (or G9_EDIT_CHECKPOINT=1), default off: a prompt's prefill also keeps a checkpoint 128 .. 255 tokens before
++// its end (CheckpointStore::prefill), so an edit to the last message re-prefills only the tail. It adds a prefill boundary,
++// which changes Qwen4's greedy output against an unsplit prefill; off, the prefill boundaries are the release's.
++static bool edit_checkpoint = false;
+ 
+ class Engine : public GenEngine {
+ public:
+@@ -498,7 +502,8 @@ private:
+             }
+             if (a < e) feed_text(a, e);
+         };
+-        if ((int) L < N - 1) {
++        if (edit_checkpoint) S.ck->prefill(T, (int) L, st, feed, [&] { m.prepare_checkpoint(); });
++        else if ((int) L < N - 1) {
+             feed((int) L, N - 1);
+             m.prepare_checkpoint();
+             S.ck->save(std::vector<int32_t>(T.begin(), T.end() - 1), st);
+@@ -871,9 +876,20 @@ public:
+             // requests split the prefill at the same place.
+             int z = 0;
+             for (auto & im : r.imgs) z = std::max(z, im.at + im.nx);
+-            if ((int) L < z && z < N - 1) { feed((int) L, z); ck_save(std::vector<int32_t>(T.begin(), T.begin() + z), req); L = z; }
+-            // checkpoint after N - 1 tokens (the next turn shares the prompt, rarely the reply's rendering)
+-            if ((int) L < N - 1) { feed((int) L, N - 1); ck_save(std::vector<int32_t>(T.begin(), T.end() - 1), req); }
++            auto feed_images = [&](int a, int e) {
++                if (a < z && z <= e && z < N - 1) {
++                    feed(a, z);
++                    ck_save(std::vector<int32_t>(T.begin(), T.begin() + z), req);
++                    a = z;
++                }
++                feed(a, e);
++            };
++            if (edit_checkpoint) {
++                ck_->prefill(T, (int) L, m.stream(), feed_images, [] {}, [&](size_t n) { return img_ident(req, n); });
++            } else if ((int) L < N - 1) {
++                feed_images((int) L, N - 1);
++                ck_save(std::vector<int32_t>(T.begin(), T.end() - 1), req);
++            }
+             feed(std::max((int) L, N - 1), N);
+             cur_imgs_ = req;
+             Sampler smp(r.sp, m.n_vocab());
+@@ -1037,11 +1053,12 @@ static int64_t file_size(const std::string & p) {
+ 
+ int main(int argc, char ** argv) {
+     g9diag::log_init();   // stderr unchanged; its last 200 lines kept for /v1/diag
++    if (const char * e = getenv("G9_EDIT_CHECKPOINT")) edit_checkpoint = atoi(e) != 0;   // --edit-checkpoint also turns it on
+     if (argc >= 2 && argv[1][0] == '-' && argv[1][1] == '-') return g9rag::rag_main(argc, argv);   // no chat model: --embed / --rerank only
+     if (argc < 2) {
+         fprintf(stderr, "usage: g9-server MODEL.gguf [--host H] [--port P] [--ctx N] [--mtp D|auto] [--mtp-file F|none] [--alias NAME] [--no-think]\n"
+                         "                 [--kv q8_0] [--api-key KEY | --api-key-file F] [--slots N] [--batch-max B] [--mmproj F]\n"
+-                        "                 [--draft-vocab N] [--mtp-gap G] [--video-fps F] [--video-max-frames N] [--video-dir D]\n"
++                        "                 [--draft-vocab N] [--mtp-gap G] [--edit-checkpoint] [--video-fps F] [--video-max-frames N] [--video-dir D]\n"
+                         "                 [--embed EMB.gguf] [--rerank RERANK.gguf] [--embed-ctx N]\n"
+                         "                 [--temp T] [--top-p P] [--top-k K] [--min-p P] [--presence-penalty P]\n"
+                         "                 [--frequency-penalty P] [--repeat-penalty P] [--repeat-last-n N]   (request defaults)\n"
+@@ -1079,6 +1096,7 @@ int main(int argc, char ** argv) {
+         else if (a == "--mtp-gap") gap_arg = std::stof(next());
+         else if (a == "--mtp-file") mtp_file = next();
+         else if (a == "--draft-vocab") vocab_arg = std::max(0, std::stoi(next()));
++        else if (a == "--edit-checkpoint") edit_checkpoint = true;
+         else if (a == "--no-warmup") setenv("G9_WARMUP", "0", 1);   // no load-time warm-up (Engine / InkEngine warmup)
+         else if (a == "--alias") alias = next();
+         else if (a == "--no-think") think_default = false;

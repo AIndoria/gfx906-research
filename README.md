@@ -4,7 +4,9 @@ Independent inference engineering by [Abe Indoria](https://github.com/AIndoria) 
 
 How do you keep an answer streaming when someone else submits a long document to the same GPU? On an AMD Instinct MI60 we measured a 12.16-second gap. Letting the reader yield between layers and saving displaced conversations brought the worst gap on that workload down to 0.20 seconds. [Replay the measurements](experiments/GFX-002/) to see what each change cost.
 
-We study memory traffic, numerical accuracy and scheduling on AMD Vega GPUs. Our main test platform is [Ruby](https://github.com/G0ldd1/ruby-gfx906), created and maintained by G0ldd1. We develop changes in [our implementation fork](https://github.com/AIndoria/ruby-gfx906) and contribute useful changes upstream. This repository keeps the experiments, including the ones that failed, and the exact patches behind selected results.
+We study memory traffic, numerical accuracy and scheduling on AMD Vega GPUs. Our main test platform is [Ruby](https://github.com/G0ldd1/ruby-gfx906), created and maintained by G0ldd1. We develop changes in [our implementation fork](https://github.com/AIndoria/ruby-gfx906) and contribute useful changes upstream. This repository keeps the experiments, including the ones that failed, and the patches behind our Ruby contributions.
+
+**[Ruby patch archive](patches/ruby/)** · Nine pull requests and 19 reproducible patches covering inference stalls, checkpointing, vision, streaming and GPU kernels. [Credits and other contributions](CREDITS.md) include experiments and changes that reached upstream outside a pull request.
 
 ## Research index
 

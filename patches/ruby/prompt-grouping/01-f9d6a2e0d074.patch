@@ -1,0 +1,190 @@
+diff --git a/src/text/prompt_runs.h b/src/text/prompt_runs.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..362a9fd3853da8cbe28823b9324e103f987814ca
+--- /dev/null
++++ b/src/text/prompt_runs.h
+@@ -0,0 +1,52 @@
++// One policy for text and mtmd. Only the consumer decides how to add BOS.
++// A media boundary ends a BPE run. Template part boundaries normally do not.
++#pragma once
++#include "chat.h"
++#include "common.h"
++#include <cstdlib>
++
++namespace g9 {
++inline bool whole_prompt() {
++    static const bool whole = !getenv("G9_PROMPT_WHOLE") || atoi(getenv("G9_PROMPT_WHOLE")) != 0;
++    return whole;
++}
++
++// When supplied, plain holds the already computed literal tokens, without BOS.
++// The callback consumes them immediately. A null marker denotes a text-only request.
++template<class TextFn, class MediaFn>
++void prompt_runs(const llama_vocab * vocab, const common_chat_params & p, const std::string * marker,
++                 TextFn text, MediaFn media) {
++    std::string run;
++    auto flush = [&]() {
++        if (run.empty()) return;
++        text(run, true, nullptr);
++        run.clear();
++    };
++    auto add = [&](const std::string & s, bool input) {
++        if (marker && s.empty()) return;
++        if (!whole_prompt()) { text(s, !input, nullptr); return; }
++        if (!input) { run += s; return; }
++        // A literal special token in user input must not be interpreted as template syntax.
++        const auto plain = common_tokenize(vocab, s, false, false);
++        if (plain == common_tokenize(vocab, s, false, true)) { run += s; return; }
++        flush();
++        text(s, false, &plain);
++    };
++    for (const auto & part : p.prompt.parts) {
++        size_t pos = 0;
++        if (marker && !marker->empty()) {
++            for (;;) {
++                const size_t m = part.text.find(*marker, pos);
++                if (m == std::string::npos) break;
++                add(part.text.substr(pos, m - pos), part.is_input);
++                flush();
++                media();
++                pos = m + marker->size();
++            }
++        }
++        if (pos) add(part.text.substr(pos), part.is_input);
++        else add(part.text, part.is_input);
++    }
++    flush();
++}
++} // namespace g9
+diff --git a/src/text/text.cpp b/src/text/text.cpp
+index 65c00430fa1021b4cae013f74426c7190e37eafc..b51eee78e0d8c4ae26300c08cb9b37edec927115 100644
+--- a/src/text/text.cpp
++++ b/src/text/text.cpp
+@@ -2,7 +2,7 @@
+ #include "text.h"
+ #include "llama.h"
+ #include "common.h"
+-#include "chat.h"
++#include "prompt_runs.h"
+ #include <stdexcept>
+ #include <algorithm>
+ #include <cmath>
+@@ -258,33 +258,18 @@ common_chat_msg Text::inkling_parse(const std::string & text, bool tools, bool p
+ // tokenizer gives '=b' 'ash' (checked against the Hugging Face tokenizer, Qwen3.8-Flash-Next). G9_PROMPT_WHOLE=0: every
+ // part on its own, as before.
+ std::vector<int32_t> Text::prompt_tokens(const common_chat_params & p) const {
+-    static const bool whole = !getenv("G9_PROMPT_WHOLE") || atoi(getenv("G9_PROMPT_WHOLE")) != 0;
+     std::vector<int32_t> out;
+     bool first = true;
+-    std::string run;   // the parts since the last isolated one, tokenized together with special tokens parsed
+-    auto flush = [&]() {
+-        if (run.empty()) return;
+-        auto t = common_tokenize(vocab_, run, first, true);   // BOS only once, at the start (when the vocab says so)
+-        out.insert(out.end(), t.begin(), t.end());
+-        first = false;
+-        run.clear();
+-    };
+-    for (auto & part : p.prompt.parts) {
+-        if (whole && !part.is_input) { run += part.text; continue; }
+-        if (whole) {
+-            const auto plain = common_tokenize(vocab_, part.text, false, false);
+-            if (plain == common_tokenize(vocab_, part.text, false, true)) { run += part.text; continue; }
+-            flush();
++    prompt_runs(vocab_, p, nullptr, [&](const std::string & s, bool parse, const std::vector<int32_t> * plain) {
++        if (plain) {
+             if (first && llama_vocab_get_add_bos(vocab_)) out.push_back(llama_vocab_bos(vocab_));
+-            out.insert(out.end(), plain.begin(), plain.end());
+-            first = false;
+-            continue;
++            out.insert(out.end(), plain->begin(), plain->end());
++        } else {
++            auto t = common_tokenize(vocab_, s, first, parse);
++            out.insert(out.end(), t.begin(), t.end());
+         }
+-        auto t = common_tokenize(vocab_, part.text, first, !part.is_input);
+-        out.insert(out.end(), t.begin(), t.end());
+         first = false;
+-    }
+-    flush();
++    }, []() {});
+     return out;
+ }
+ 
+diff --git a/src/text/vision.cpp b/src/text/vision.cpp
+index de076e649847effb576bd4109dd4083570ea3bc2..581bf6209f4d5acdd59f0e67eac61eda6e47db95 100644
+--- a/src/text/vision.cpp
++++ b/src/text/vision.cpp
+@@ -1,6 +1,6 @@
+ #include "vision.h"
+ #include "text.h"
+-#include "chat.h"
++#include "prompt_runs.h"
+ #include "mtmd.h"
+ #include "mtmd-helper.h"
+ #include "hash/hash.h"
+@@ -18,6 +18,7 @@ namespace g9 {
+ Vision::Vision(const std::string & mmproj, const Text & tx, int n_threads) : Vision(mmproj, tx.model(), n_threads) {}
+ 
+ Vision::Vision(const std::string & mmproj, llama_model * model, int n_threads) {
++    vocab_ = llama_model_get_vocab(model);
+     mtmd_context_params mp = mtmd_context_params_default();
+     encoder_backend_ = configure_vision_backend(mp, mmproj);
+     mp.n_threads = n_threads > 0 ? n_threads : (int) std::max(1u, std::thread::hardware_concurrency());
+@@ -91,27 +92,21 @@ mtmd_input_chunks * Vision::chunks(const common_chat_params & p, const std::vect
+         left -= vi.est_tokens;
+         videos.push_back(vi);
+     }
+-    // parts: each prompt part split at the marker; template text parses special tokens, user content does not
+     const std::string mk = marker();
+     std::vector<std::string> texts;
+     std::vector<std::pair<int, bool>> plan;   // (text index or -1 - bitmap index, parse_special)
+     size_t nb = 0;
+-    for (auto & part : p.prompt.parts) {
+-        size_t a = 0;
+-        for (;;) {
+-            const size_t m = part.text.find(mk, a);
+-            const std::string t = part.text.substr(a, m == std::string::npos ? std::string::npos : m - a);
+-            if (!t.empty()) { texts.push_back(t); plan.push_back({(int) texts.size() - 1, !part.is_input}); }
+-            if (m == std::string::npos) break;
+-            if (nb >= media.size()) throw std::runtime_error("more image markers than images");
+-            for (auto & it : items[nb]) {
+-                if (it.first >= 0) plan.push_back({-1 - it.first, false});
+-                else { texts.push_back(it.second); plan.push_back({(int) texts.size() - 1, false}); }
+-            }
+-            ++nb;
+-            a = m + mk.size();
++    auto text = [&](const std::string & t, bool parse, const std::vector<int32_t> *) {
++        texts.push_back(t);
++        plan.push_back({(int) texts.size() - 1, parse});
++    };
++    prompt_runs(vocab_, p, &mk, text, [&]() {
++        if (nb >= media.size()) throw std::runtime_error("more image markers than images");
++        for (auto & it : items[nb++]) {
++            if (it.first >= 0) plan.push_back({-1 - it.first, false});
++            else text(it.second, false, nullptr);  // video timestamp
+         }
+-    }
++    });
+     if (nb != media.size()) throw std::runtime_error("more images than image markers");
+     std::vector<mtmd_input_text> it(plan.size());
+     std::vector<mtmd_input_part> parts(plan.size());
+diff --git a/src/text/vision.h b/src/text/vision.h
+index 3e1728fccb13b480b58bc86a183d65fd757b43b4..7bd60f7ebd0ae1ce91c0e8c6de13e3bd14dd9b2e 100644
+--- a/src/text/vision.h
++++ b/src/text/vision.h
+@@ -10,6 +10,7 @@
+ struct mtmd_context;
+ struct mtmd_input_chunks;
+ struct llama_model;
++struct llama_vocab;
+ struct common_chat_params;
+ 
+ namespace g9 {
+@@ -59,6 +60,7 @@ private:
+     bool sequential() const;       // the decoder takes image rows at ordinary sequential positions (no M-RoPE)
+     std::string proj_type;         // the mmproj's projector type (clip.vision.projector_type)
+     int proj_width = -1;           // inkling2v: the encoder's output width (its last projection tensor); -1 unknown or inconsistent
++    const llama_vocab * vocab_ = nullptr;
+     mtmd_context * ctx_ = nullptr;
+     const char * encoder_backend_ = "CPU";
+     bool video_ = false;

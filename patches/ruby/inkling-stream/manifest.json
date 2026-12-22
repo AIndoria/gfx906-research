@@ -1,0 +1,17 @@
+{
+  "id": "inkling-stream",
+  "base": "85a1ab277e9a147bf334092887b26268d9729205",
+  "tip": "1339cbe271785cc51b88df805ddd2be1e4fb6b5f",
+  "status": "historical",
+  "upstream": "Landed under a new commit in v1.1.7 via a9cffee (PR #12)",
+  "requires": [],
+  "patches": [
+    {
+      "file": "01-1339cbe27178.patch",
+      "commit": "1339cbe271785cc51b88df805ddd2be1e4fb6b5f",
+      "subject": "Fix Inkling closing markers leaking into replies",
+      "sha256": "1ed75cb5f1336dbf452d12a7e7f839d7074b159c7370d39bb1b80d746171dd54",
+      "tree": "d7182545adb3ce2b7eb10c7974ef195e7a420564"
+    }
+  ]
+}

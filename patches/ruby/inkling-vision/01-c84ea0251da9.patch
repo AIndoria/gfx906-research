@@ -1,0 +1,739 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 65ebe0377a0c6220e5e37144db93ac58d8a40b5e..c52a7cde7987bcb6b6fb5ed0a033e66c1e83b087 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -98,6 +98,10 @@ g9_tool(g9-server g9text cpp-httplib)
+ if (TARGET g9-server)
+     target_include_directories(g9-server PRIVATE ${LCPP}/vendor ${LCPP}/vendor/cpp-httplib)
+ endif()
++# Image identity regression on the device and host checkpoint stores.
++add_executable(g9-ckpt-image-test EXCLUDE_FROM_ALL tools/g9-ckpt-image-test.cpp)
++target_link_libraries(g9-ckpt-image-test PRIVATE g9core)
++set_target_properties(g9-ckpt-image-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+ # CPU only (no GPU, no weights): Text::inkling_parse tool calls + the Inkling template's tool rendering
+ add_executable(g9-inktools-test EXCLUDE_FROM_ALL tools/g9-inktools-test.cpp src/text/text.cpp)
+ target_link_libraries(g9-inktools-test PRIVATE llama-common)
+diff --git a/README.md b/README.md
+index d6b6afaf0736a3e85399e3916fdebe3dffa7e5a7..ddc0df9069b5337b896051abd51fad0c13ae9479 100644
+--- a/README.md
++++ b/README.md
+@@ -148,7 +148,7 @@ The 1.x releases are in [CHANGELOG.md](CHANGELOG.md).
+ Everything Ruby does:
+ 
+ - **Models:** Qwen4-35B-A3B (text, images, video, MTP; 7 UD quants), Qwen3.8-27B (text, images, video, MTP) and
+-  Inkling 2 Mini (text), plus [7 tested fine-tunes](docs/fine-tunes.md)
++  Inkling 2 Mini (text and still images), plus [7 tested fine-tunes](docs/fine-tunes.md)
+ - **GPUs:** one or two gfx906 cards ([docs/multi-gpu.md](docs/multi-gpu.md))
+ - **Speculative decoding:** MTP, lossless (the output is what the model would pick anyway)
+ - **Server:** OpenAI, Ollama and Anthropic APIs, streaming, tool calls, thinking, structured output, embeddings,
+@@ -184,7 +184,7 @@ than one card); a fix is planned for 2.0.1. Numbers and settings: [docs/multi-gp
+ Qwen4-35B-A3B and Qwen3.8-27B read pictures (`image_url`) and video (`video_url`) when started with their vision
+ projector (`MMPROJ` / `--mmproj`). Video is sampled by frame rate and a frame budget, with each frame's time kept;
+ the vision encoder runs on the CPU by default, on the GPU with `G9_VISION_GPU=1` (2-9x faster per image). See [docs/qwen4-vision.md](docs/qwen4-vision.md) and
+-[docs/video.md](docs/video.md). Inkling 2 Mini is text only.
++[docs/video.md](docs/video.md). For still images on Inkling 2 Mini, load the matching `inkling2v` projector (for example, `--mmproj mmproj-BF16.gguf`) and pass an `image_url` in the chat request.
+ 
+ ## Model management
+ 
+diff --git a/docs/harness-v2.md b/docs/harness-v2.md
+index 877a2238746706a9753dfeb8c55ee246233e28db..47c7ad820b6bd91a3022a4723f697fbb58c415ca 100644
+--- a/docs/harness-v2.md
++++ b/docs/harness-v2.md
+@@ -93,7 +93,7 @@ loaded, and embed-only.
+ | 7 | **A tools folder**: `*.py` in `~/.config/ruby-chat/tools/` (and the project's `.ruby-chat/tools/` after a trust y/N); schemas from docstrings and type hints; `safe = True` = read-only | pi-style "drop a file in" while chat.py stays one file. | ~30, S | — |
+ | 8 | **Slash commands as files**: `prompts/*.md` → `/name args`, with pi's `$1`, `$@`, `${1:-x}` and `description:` | Reusable prompts; the same files work in pi. | ~20, S | — |
+ | 9 | **Sessions**: JSONL per folder; `--continue`, `/resume`, `/retry`, `/undo` (linear, not a tree) | Come back to a long context. | ~40, M | — |
+-| 10 | **Images**: `@photo.png` → `image_url` | Qwen4 and Qwen3.8-27B have vision on Ruby (Inkling is text only). | ~15, S | a 4xx from a server without a projector is shown as is |
++| 10 | **Images**: `@photo.png` → `image_url` | Qwen4, Qwen3.8-27B and Inkling 2 Mini accept still images with the matching projector. | ~15, S | a 4xx from a server without a projector is shown as is |
+ | 11 | **`--root DIR`** for the file tools; `run_command` off unless `--allow-run` | Stops honest mistakes; the container is the real boundary. | ~10, S | — |
+ | — | Themes, compaction, MCP, packages, a TUI, sub-agents | pi's territory. | — | skip |
+ 
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index f78c0e91d994e3457e2e3bf3e5220e98a039931e..737bd3233228b0162017ad7751453dc14f8bcacb 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -133,9 +133,9 @@ Ruby has no CPU or system RAM offload: the weights, the KV cache and the work bu
+ - Cause: the download is incomplete or the file is damaged.
+ - Fix: download it again and compare the size (or the SHA256 on the Hugging Face page).
+ 
+-**`Inkling: no --slots > 1 or --mmproj`**
++**Inkling slot count and projector**
+ 
+-- Inkling 2 Mini runs one slot and text only in v1.0. Remove `--slots` / `SLOTS` and `--mmproj` / `MMPROJ`.
++- Inkling 2 Mini uses one slot. For still images, set `--mmproj` / `MMPROJ` to its matching `inkling2v` projector.
+ 
+ ## Model file not found: NAS, symlinks, spaces
+ 
+diff --git a/src/core/ckpt.cpp b/src/core/ckpt.cpp
+index 1c44e73bd664331edcd903bd09f53be6c6714cc9..a2d7e86a4697e9345ef9e97f7f2d94f2f62fe0bd 100644
+--- a/src/core/ckpt.cpp
++++ b/src/core/ckpt.cpp
+@@ -54,12 +54,13 @@ void * CheckpointStore::alloc_host() {
+     return p;
+ }
+ 
+-void CheckpointStore::save(const std::vector<int32_t> & prefix, hipStream_t s) {
+-    // the same prefix again: refresh it
++void CheckpointStore::save(const std::vector<int32_t> & prefix, hipStream_t s, const std::string & ident) {
++    // the same prefix and ident again: refresh it (same tokens with another ident is another checkpoint)
+     for (auto it = items_.begin(); it != items_.end(); ++it)
+-        if (it->prefix == prefix) { items_.splice(items_.begin(), items_, it); return; }
++        if (it->prefix == prefix && it->ident == ident) { items_.splice(items_.begin(), items_, it); return; }
+     Item item;
+     item.prefix = prefix;
++    item.ident = ident;
+     if (free_vram_.empty() && !items_.empty()) {
+         // demote the least recently used VRAM checkpoint to host (or drop it when the host budget is spent)
+         for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
+@@ -91,11 +92,16 @@ void CheckpointStore::save(const std::vector<int32_t> & prefix, hipStream_t s) {
+ }
+ 
+ size_t CheckpointStore::restore_longest(const std::vector<int32_t> & tokens, hipStream_t s) {
++    return restore_longest(tokens, s, [](const std::vector<int32_t> &, const std::string & id) { return id.empty(); });
++}
++
++size_t CheckpointStore::restore_longest(const std::vector<int32_t> & tokens, hipStream_t s,
++                                        const std::function<bool(const std::vector<int32_t> &, const std::string &)> & accept) {
+     auto best = items_.end();
+     for (auto it = items_.begin(); it != items_.end(); ++it) {
+         const auto & p = it->prefix;
+         if (p.size() > tokens.size() || (best != items_.end() && p.size() <= best->prefix.size())) continue;
+-        if (std::equal(p.begin(), p.end(), tokens.begin())) best = it;
++        if (std::equal(p.begin(), p.end(), tokens.begin()) && accept(p, it->ident)) best = it;
+     }
+     if (best == items_.end()) return 0;
+     if (best->vram) copy_in(best->vram, hipMemcpyDeviceToDevice, s);
+diff --git a/src/core/ckpt.h b/src/core/ckpt.h
+index 378511531100abe8fc3a239c7038124923c2d701..76928c8e297bfa41629ac613f435ac338ddcece0 100644
+--- a/src/core/ckpt.h
++++ b/src/core/ckpt.h
+@@ -8,6 +8,8 @@
+ #include <cstddef>
+ #include <vector>
+ #include <list>
++#include <string>
++#include <functional>
+ #include <hip/hip_runtime.h>
+ #include "device.h"
+ 
+@@ -23,16 +25,21 @@ public:
+     ~CheckpointStore();
+     size_t bytes_per_checkpoint() const { return per_; }
+ 
+-    // snapshot the regions as the state after `prefix` (all tokens fed so far)
+-    void save(const std::vector<int32_t> & prefix, hipStream_t s);
+-    // restore the longest checkpoint whose prefix is a prefix of `tokens` (strictly shorter or equal);
+-    // returns its length, 0 if none (state untouched then)
++    // snapshot the regions as the state after `prefix` (all tokens fed so far). `ident`: what else the state depends
++    // on beyond the tokens (Inkling: the image spans below the prefix, by full identity); it stays with the bytes
++    // through refresh, host spill and eviction. A checkpoint is the same one only if prefix and ident both match.
++    void save(const std::vector<int32_t> & prefix, hipStream_t s, const std::string & ident = {});
++    // restore the longest checkpoint with an empty ident whose prefix is a prefix of `tokens` (strictly shorter or
++    // equal); returns its length, 0 if none (state untouched then)
+     size_t restore_longest(const std::vector<int32_t> & tokens, hipStream_t s);
++    // the same among the checkpoints `accept` takes (its prefix and ident)
++    size_t restore_longest(const std::vector<int32_t> & tokens, hipStream_t s,
++                           const std::function<bool(const std::vector<int32_t> &, const std::string &)> & accept);
+     void clear();
+     size_t count() const { return items_.size(); }
+ 
+ private:
+-    struct Item { std::vector<int32_t> prefix; void * vram = nullptr; void * host = nullptr; };
++    struct Item { std::vector<int32_t> prefix; std::string ident; void * vram = nullptr; void * host = nullptr; };
+     void * alloc_host();
+     void copy_out(void * dst, hipMemcpyKind k, hipStream_t s);
+     void copy_in(const void * src, hipMemcpyKind k, hipStream_t s);
+diff --git a/src/core/img_ident.h b/src/core/img_ident.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b8d9d146ed3ff5a3bb433a0fe4cd1159f885f82
+--- /dev/null
++++ b/src/core/img_ident.h
+@@ -0,0 +1,41 @@
++// Image spans by full identity (Inkling still images): what a decoder state or a checkpoint depends on beyond its
++// tokens. Placeholder token ids are derived from the image hash but are not trusted alone.
++#pragma once
++#include <cstddef>
++#include <string>
++#include <vector>
++
++namespace g9 {
++
++struct ImgKey {
++    int at = 0, rows = 0;   // first position, row count
++    std::string id;         // the image's SHA-256 (hex)
++    bool operator==(const ImgKey & o) const { return at == o.at && rows == o.rows && id == o.id; }
++};
++
++// where two span lists stop agreeing below n: the start of the first span (in either) that the other does not hold
++// identically; n if they agree
++inline size_t img_agree(const std::vector<ImgKey> & a, const std::vector<ImgKey> & b, size_t n) {
++    size_t cut = n;
++    auto one = [&](const std::vector<ImgKey> & x, const std::vector<ImgKey> & y) {
++        for (auto & k : x) {
++            if ((size_t) k.at >= cut) continue;
++            bool same = false;
++            for (auto & o : y) if (o == k) { same = true; break; }
++            if (!same) cut = (size_t) k.at;
++        }
++    };
++    one(a, b); one(b, a);
++    return cut;
++}
++
++// a checkpoint's identity beyond its tokens: the spans starting below n ("" for none). Stored on the checkpoint with
++// its bytes (CheckpointStore ident), so a restore takes only bytes saved with these very images
++inline std::string img_ident(const std::vector<ImgKey> & spans, size_t n) {
++    std::string s;
++    for (auto & k : spans)
++        if ((size_t) k.at < n) s += std::to_string(k.at) + "," + std::to_string(k.rows) + "," + k.id + ";";
++    return s;
++}
++
++} // namespace g9
+diff --git a/src/models/inkling-2-mini/inkling.h b/src/models/inkling-2-mini/inkling.h
+index 0fd94a62120a039189b6a4799be2e81af35ea854..c45af9efaec2f7baf8c394a6f05fc2776df0bdf4 100644
+--- a/src/models/inkling-2-mini/inkling.h
++++ b/src/models/inkling-2-mini/inkling.h
+@@ -44,6 +44,10 @@ public:
+     // nt <= n_ubatch tokens at n_past ..: device logits, softcapped, of the last token, or (all) of each token
+     // ([nt] rows of n_vocab_padded floats)
+     const float * forward(const int * toks, int nt, bool all);
++    // a prefill chunk with image rows: rows[t] non-null is token t's raw projected image row (n_embd floats, host),
++    // which enters the stream after token_embd_norm (the reference normalizes token embeddings only); toks[t] is
++    // ignored there. Never the captured one-token graph. Last token's logits, as forward(toks, nt, false).
++    const float * forward_rows(const int * toks, const float * const * rows, int nt);
+     int n_vocab_padded() const { return c_.n_vocab; }
+     void logits_to_host(float * out) const;                // the last forward's last token: n_vocab() floats, synchronous
+     void logits_to_host(float * out, int t) const;         // token t of the last forward(all): n_vocab() floats
+@@ -59,6 +63,7 @@ private:
+         DevBuf conv;          // fp32 [3 taps][k | v | attn out | ffn out channels]
+     };
+     void layer(int vi, const float * const * msgs);
++    const float * const * img_rows_ = nullptr;   // forward_rows: this chunk's image rows (null: text only)
+     void flush();                                           // launch a pending post conv (pend_)
+     void run(const float * in, int nt, bool all);           // the forward pass on the embedded rows in (device), n_past_ unchanged        // curp_ <- visit vi on curp_ (msgs: 4 messages or null)
+     float * pool_new();                                    // fresh [T][n_embd] rows for this chunk (stream / block states)
+diff --git a/src/models/inkling-2-mini/inkling.hip b/src/models/inkling-2-mini/inkling.hip
+index e15bbab770276efaafb1a9c7d03f428073fbe0a3..804c40a2ca9677d0b5c75b5fc7b2da0b1cf24efc 100644
+--- a/src/models/inkling-2-mini/inkling.hip
++++ b/src/models/inkling-2-mini/inkling.hip
+@@ -1951,7 +1951,10 @@ const float * Inkling::forward(const int * toks, int nt, bool all) {
+     const int E = c.n_embd;
+     if (nt < 1 || nt > T_) throw std::runtime_error("inkling: forward of 1 .. n_ubatch tokens");
+     if (n_past_ + nt > o_.n_ctx) throw std::runtime_error("inkling: context full");
+-    for (int t = 0; t < nt; ++t) embed_row(f_, *emb_, toks[t], hrow_.data() + (size_t) t * E);
++    for (int t = 0; t < nt; ++t) {
++        if (img_rows_ && img_rows_[t]) std::memcpy(hrow_.data() + (size_t) t * E, img_rows_[t], (size_t) E * 4);
++        else embed_row(f_, *emb_, toks[t], hrow_.data() + (size_t) t * E);
++    }
+     // decode: one graph launch (captured on the first decode). G9_INK_GRAPH=0: the kernels one by one (A/B)
+     static const bool use_graph = (!getenv("G9_INK_GRAPH") || atoi(getenv("G9_INK_GRAPH")) != 0) && !getenv("G9_INK_CHECK");
+     asplit_ = nt == 1 && !all && att_sp_ > 1 && n_past_ + 1 > att_smin_;
+@@ -1960,7 +1963,7 @@ const float * Inkling::forward(const int * toks, int nt, bool all) {
+     static const bool da = !getenv("G9_INK_DA") || atoi(getenv("G9_INK_DA")) != 0;
+     static const int damin = getenv("G9_INK_DA_MIN") ? atoi(getenv("G9_INK_DA_MIN")) : 384;
+     dsl_ = nt == 1 && !all && da && kvq_ == 0 && c.head_dim == 128 && n_past_ + 1 > damin;
+-    if (nt == 1 && !all && use_graph) {
++    if (nt == 1 && !all && use_graph && !img_rows_) {
+         std::memcpy(hrow_.data() + E, &n_past_, sizeof(int));
+         G9_CK(hipMemcpyAsync(stg_.p, hrow_.data(), (size_t) (E + 1) * 4, hipMemcpyHostToDevice, st_));
+         const int gi = dsl_ ? 2 : asplit_ ? 1 : 0;
+@@ -1982,6 +1985,13 @@ const float * Inkling::forward(const int * toks, int nt, bool all) {
+     return logit_.as<float>();
+ }
+ 
++const float * Inkling::forward_rows(const int * toks, const float * const * rows, int nt) {
++    img_rows_ = rows;
++    try { forward(toks, nt, false); } catch (...) { img_rows_ = nullptr; throw; }
++    img_rows_ = nullptr;
++    return logit_.as<float>();
++}
++
+ void Inkling::run(const float * in, int nt, bool all) {
+     const InklingConfig & c = c_;
+     const int E = c.n_embd;
+@@ -1989,6 +1999,14 @@ void Inkling::run(const float * in, int nt, bool all) {
+     pool_n_ = 0;
+     float * h0 = pool_new();
+     k_rms<<<nt, 256, 0, st_>>>(in, V("token_embd_norm.weight"), h0, E, c.eps);
++    // forward_rows: image rows bypass the input norm (llama.cpp inkling2: build_norm only when ubatch.token)
++    for (int t = 0; img_rows_ && t < nt;) {
++        if (!img_rows_[t]) { ++t; continue; }
++        int e = t;
++        while (e < nt && img_rows_[e]) ++e;
++        G9_CK(hipMemcpyAsync(h0 + (size_t) t * E, in + (size_t) t * E, (size_t) (e - t) * E * 4, hipMemcpyDeviceToDevice, st_));
++        t = e;
++    }
+     curp_ = h0;
+     std::vector<const float *> & blocks = blocks_;
+     blocks.clear();
+diff --git a/src/text/vision.cpp b/src/text/vision.cpp
+index a70c7be3f6a1e1f4324ea561c29b91b0b0cf3bf4..de076e649847effb576bd4109dd4083570ea3bc2 100644
+--- a/src/text/vision.cpp
++++ b/src/text/vision.cpp
+@@ -4,7 +4,9 @@
+ #include "mtmd.h"
+ #include "mtmd-helper.h"
+ #include "hash/hash.h"
++#include "gguf.h"
+ #include <chrono>
++#include <cmath>
+ #include <memory>
+ #include <stdexcept>
+ #include <thread>
+@@ -25,8 +27,27 @@ Vision::Vision(const std::string & mmproj, llama_model * model, int n_threads) {
+     if (!ctx_) throw std::runtime_error("Vision: could not load " + mmproj);
+     if (!mtmd_support_vision(ctx_)) throw std::runtime_error("Vision: " + mmproj + " has no vision encoder");
+     video_ = video_supported(ctx_);
++    // the projector's real output width, from its last projection tensor (what mtmd's encoder writes a row of:
++    // mtmd-model.cpp n_mmproj_embd, inkling2v: mm.2.weight ne[1]); the header's projection_dim must agree if present
++    gguf_init_params gp = {true, nullptr};
++    if (gguf_context * g = gguf_init_from_file(mmproj.c_str(), gp)) {
++        for (const char * key : {"clip.vision.projector_type", "clip.projector_type"}) {
++            const int64_t k = gguf_find_key(g, key);
++            if (k >= 0 && gguf_get_kv_type(g, k) == GGUF_TYPE_STRING) { proj_type = gguf_get_val_str(g, k); break; }
++        }
++        if (proj_type == "inkling2v") {
++            const int64_t w = gguf_find_tensor(g, "mm.2.weight"), b = gguf_find_tensor(g, "mm.2.bias");
++            if (w >= 0) proj_width = (int) gguf_get_tensor_ne(g, w)[1];
++            if (b >= 0 && gguf_get_tensor_ne(g, b)[0] != proj_width) proj_width = -1;
++            const int64_t k = gguf_find_key(g, "clip.vision.projection_dim");
++            if (k >= 0 && (int) gguf_get_val_u32(g, k) != proj_width) proj_width = -1;
++        }
++        gguf_free(g);
++    }
+ }
+ 
++bool Vision::sequential() const { return !mtmd_decode_use_mrope(ctx_); }
++
+ Vision::~Vision() { if (ctx_) mtmd_free(ctx_); }
+ 
+ const char * Vision::marker() const { return mtmd_get_marker(ctx_); }
+@@ -120,6 +141,12 @@ std::vector<VisionSeg> Vision::segments(const common_chat_params & p, const std:
+ 
+ std::vector<VisionSeg> Vision::segments(const common_chat_params & p, const std::vector<VisionMedia> & media, int n_embd) {
+     struct ChFree { void operator()(mtmd_input_chunks * c) const { mtmd_input_chunks_free(c); } };
++    // sequential image rows (Inkling): only the projector whose layout is checked here (inkling2v: one row a 2x2
++    // patch group, raster order, proj_width floats), and only at the decoder's width; refused before anything is
++    // encoded, cached or handed to the decoder
++    if (sequential() && (proj_type != "inkling2v" || proj_width != n_embd))
++        throw std::runtime_error("image input: projector " + (proj_type.empty() ? std::string("?") : proj_type) + " output width " +
++                                 std::to_string(proj_width) + " does not fit this decoder (inkling2v, width " + std::to_string(n_embd) + ")");
+     std::unique_ptr<mtmd_input_chunks, ChFree> ch(chunks(p, media));
+     std::vector<VisionSeg> out;
+     encode_ms = 0;
+@@ -140,18 +167,27 @@ std::vector<VisionSeg> Vision::segments(const common_chat_params & p, const std:
+         VisionSeg s;
+         s.image = true;
+         s.id = mtmd_input_chunk_get_id(c) ? mtmd_input_chunk_get_id(c) : "";
+-        // the grid from llama.cpp's own decoder positions (pos_0 = 0): x = col, y = row; check the layout is the
+-        // M-RoPE one Qwen35::prefill_embd builds (t = p, row, col, 0; n_pos = max(nx, ny))
+-        for (size_t k = 0; k < n; ++k) {
++        if (sequential()) {
++            // sequential positions (a decoder without M-RoPE, e.g. Inkling): row k at pos_0 + k in every dimension,
++            // n_pos = rows. The decoder advances one ordinary position a row.
++            bool ok = mtmd_image_tokens_get_n_pos(im) == (llama_pos) n && n > 0;
++            for (size_t k = 0; ok && k < n; ++k) {
++                const mtmd_decoder_pos q = mtmd_image_tokens_get_decoder_pos(im, 0, k);
++                ok = q.t == (llama_pos) k && q.x == (llama_pos) k && q.y == (llama_pos) k;
++            }
++            if (!ok) throw std::runtime_error("this mmproj's image positions are not sequential");
++            s.seq = true; s.nx = (int) n; s.ny = 1;
++        }
++        for (size_t k = 0; !s.seq && k < n; ++k) {
+             const mtmd_decoder_pos q = mtmd_image_tokens_get_decoder_pos(im, 0, k);
+             s.nx = std::max(s.nx, (int) q.x + 1); s.ny = std::max(s.ny, (int) q.y + 1);
+         }
+-        bool ok = (size_t) s.nx * s.ny == n && mtmd_image_tokens_get_n_pos(im) == std::max(s.nx, s.ny);
+-        for (size_t k = 0; ok && k < n; ++k) {
++        bool ok = s.seq || ((size_t) s.nx * s.ny == n && mtmd_image_tokens_get_n_pos(im) == std::max(s.nx, s.ny));
++        for (size_t k = 0; !s.seq && ok && k < n; ++k) {
+             const mtmd_decoder_pos q = mtmd_image_tokens_get_decoder_pos(im, 0, k);
+             ok = q.t == 0 && q.x == (int) (k % s.nx) && q.y == (int) (k / s.nx) && q.z == 0;
+         }
+-        if (!ok) throw std::runtime_error("this mmproj's image positions are not supported (M-RoPE grid only)");
++        if (!s.seq && !ok) throw std::runtime_error("this mmproj's image positions are not supported (M-RoPE grid only)");
+         // the encoder cache: the id is the SHA-256 of the image file (mtmd), so a repeated image skips the encoder
+         const size_t ne = n * (size_t) n_embd;
+         auto hit = cache_.begin();
+@@ -166,6 +202,10 @@ std::vector<VisionSeg> Vision::segments(const common_chat_params & p, const std:
+             encode_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+             const float * e = mtmd_get_output_embd(ctx_);
+             s.embd.assign(e, e + ne);
++            if (s.seq) {   // the rows the decoder will take: finite, and an identity for prefix reuse
++                for (float v : s.embd) if (!std::isfinite(v)) throw std::runtime_error("image encoding produced non-finite rows");
++                if (s.id.empty()) throw std::runtime_error("internal: an image without its identity");
++            }
+             if (!s.id.empty() && ne * sizeof(float) <= cache_max) {
+                 cache_.emplace_front(s.id, s.embd);
+                 cache_bytes_ += ne * sizeof(float);
+diff --git a/src/text/vision.h b/src/text/vision.h
+index a342482f848c01f864eb6d62942bac940beaadcf..3e1728fccb13b480b58bc86a183d65fd757b43b4 100644
+--- a/src/text/vision.h
++++ b/src/text/vision.h
+@@ -1,6 +1,5 @@
+ // Image input. The vision encoder + projector (the mmproj GGUF) runs in vendored llama.cpp mtmd; the
+-// language model side is ours (Qwen35::prefill_embd). A prompt becomes segments: text tokens, or one image's
+-// embedding rows (n_embd floats each) on an nx x ny grid (M-RoPE positions, as llama.cpp mtmd).
++// decoder consumes text tokens or projected image rows. Qwen uses M-RoPE grid positions and Inkling uses sequential positions.
+ #pragma once
+ #include <cstdint>
+ #include <list>
+@@ -21,7 +20,8 @@ struct VisionSeg {
+     bool image = false;
+     std::vector<int32_t> toks;   // text segment
+     std::vector<float> embd;     // image segment: nx * ny rows of n_embd floats
+-    int nx = 0, ny = 0;
++    int nx = 0, ny = 0;          // M-RoPE grid; sequential (seq): nx = rows, ny = 1
++    bool seq = false;            // image segment: one ordinary decoder position a row (Inkling), not the M-RoPE grid
+     std::string id;              // image segment: SHA-256 of the image file (mtmd), for prefix reuse
+ };
+ 
+@@ -56,6 +56,9 @@ public:
+     int cache_hits = 0;            // the last segments() call's images taken from the encoder cache
+     size_t cache_max = (size_t) 512 << 20;   // encoder cache: bytes of image rows kept (LRU by image id); 0: off
+ private:
++    bool sequential() const;       // the decoder takes image rows at ordinary sequential positions (no M-RoPE)
++    std::string proj_type;         // the mmproj's projector type (clip.vision.projector_type)
++    int proj_width = -1;           // inkling2v: the encoder's output width (its last projection tensor); -1 unknown or inconsistent
+     mtmd_context * ctx_ = nullptr;
+     const char * encoder_backend_ = "CPU";
+     bool video_ = false;
+diff --git a/tests/ckpt-image/hip_shim/hip/hip_runtime.h b/tests/ckpt-image/hip_shim/hip/hip_runtime.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0e9383c3491ceb70ffeb5e17416c6345f7621ed
+--- /dev/null
++++ b/tests/ckpt-image/hip_shim/hip/hip_runtime.h
+@@ -0,0 +1,20 @@
++// CPU stand-in for the few HIP calls CheckpointStore makes, so g9-ckpt-image-test runs the real store on a machine
++// without a GPU ("device" and pinned host memory are both malloc; copies are synchronous memcpy).
++#pragma once
++#include <cstdlib>
++#include <cstring>
++#include <cstddef>
++typedef int hipError_t;
++typedef void * hipStream_t;
++enum { hipSuccess = 0, hipErrorOutOfMemory = 2 };
++typedef enum { hipMemcpyHostToHost, hipMemcpyHostToDevice, hipMemcpyDeviceToHost, hipMemcpyDeviceToDevice, hipMemcpyDefault } hipMemcpyKind;
++inline const char * hipGetErrorString(hipError_t) { return "shim error"; }
++inline hipError_t hipGetLastError() { return hipSuccess; }
++inline hipError_t hipMalloc(void ** p, size_t n) { *p = malloc(n); return *p ? hipSuccess : hipErrorOutOfMemory; }
++inline hipError_t hipFree(void * p) { free(p); return hipSuccess; }
++inline hipError_t hipHostMalloc(void ** p, size_t n, unsigned = 0) { *p = malloc(n); return *p ? hipSuccess : hipErrorOutOfMemory; }
++inline hipError_t hipHostFree(void * p) { free(p); return hipSuccess; }
++inline hipError_t hipMemcpyAsync(void * d, const void * s, size_t n, hipMemcpyKind, hipStream_t = nullptr) { memcpy(d, s, n); return hipSuccess; }
++inline hipError_t hipMemcpy(void * d, const void * s, size_t n, hipMemcpyKind) { memcpy(d, s, n); return hipSuccess; }
++inline hipError_t hipStreamSynchronize(hipStream_t) { return hipSuccess; }
++inline hipError_t hipDeviceSynchronize() { return hipSuccess; }
+diff --git a/tools/g9-ckpt-image-test.cpp b/tools/g9-ckpt-image-test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ad4aa1da2ca9ddb9d7916e495b8a01fa87d18af
+--- /dev/null
++++ b/tools/g9-ckpt-image-test.cpp
+@@ -0,0 +1,100 @@
++// g9-ckpt-image-test: Inkling image checkpoints in the real CheckpointStore. Two same-size images A and B whose
++// placeholder tokens are identical (the collision a hash cannot rule out, forced here) and whose full hashes differ;
++// the saved state is a recognisable byte (A 11, B 22). B must restore B's bytes or miss, never A's. Runs the store
++// with VRAM slots (device), with none (host only), with one (the second checkpoint spills the first to host) and with
++// one VRAM and one host slot (older checkpoints are dropped: a miss is then fine, a wrong value never).
++// Built with hipcc it uses the GPU; with -Itests/ckpt-image/hip_shim it runs on the CPU.
++#include "ckpt.h"
++#include "img_ident.h"
++#include <cstdio>
++#include <string>
++#include <vector>
++
++using namespace g9;
++
++static const size_t NB = 4096;   // the "state": NB bytes, all one value
++static void * g_dev = nullptr;
++static hipStream_t g_s = nullptr;
++static void set_state(int v) { std::vector<uint8_t> h(NB, (uint8_t) v); G9_CK(hipMemcpyAsync(g_dev, h.data(), NB, hipMemcpyHostToDevice, g_s)); G9_CK(hipStreamSynchronize(g_s)); }
++static int get_state() {
++    std::vector<uint8_t> h(NB);
++    G9_CK(hipMemcpyAsync(h.data(), g_dev, NB, hipMemcpyDeviceToHost, g_s));
++    G9_CK(hipStreamSynchronize(g_s));
++    for (auto b : h) if (b != h[0]) return -1;
++    return h[0];
++}
++
++// the Inkling caller: save a checkpoint of prefix p holding `spans`; restore the longest for request tokens T with `req`
++struct Caller {
++    CheckpointStore & ck;
++    void save(const std::vector<int32_t> & p, const std::vector<ImgKey> & req) { ck.save(p, g_s, img_ident(req, p.size())); }
++    size_t restore(const std::vector<int32_t> & pre, const std::vector<ImgKey> & req) {
++        return ck.restore_longest(pre, g_s, [&](const std::vector<int32_t> & p, const std::string & id) { return id == img_ident(req, p.size()); });
++    }
++};
++
++static int fails = 0;
++// a restore that must give `want` or miss (want_hit: must hit)
++static void check(const char * cfg, const char * what, size_t got_len, size_t want_len, int want, bool want_hit) {
++    const int v = got_len ? get_state() : -2;
++    bool ok = got_len ? (got_len == want_len && v == want) : !want_hit;
++    if (got_len == 0 && get_state() != 0) ok = false;   // a miss leaves the state untouched (cleared to 0)
++    printf("%-6s %-44s %-4s restored %-3s %s\n", cfg, what, got_len ? "hit" : "miss", got_len ? std::to_string(v).c_str() : "-", ok ? "PASS" : "FAIL");
++    if (!ok) ++fails;
++}
++
++// A foreign image must miss and leave the decoder state untouched.
++static void check_miss(const char * cfg, const char * what, size_t got_len) {
++    const bool ok = got_len == 0 && get_state() == 0;
++    printf("%-6s %-44s %s\n", cfg, what, ok ? "PASS" : "FAIL");
++    if (!ok) ++fails;
++}
++
++int main() {
++    G9_CK(hipMalloc(&g_dev, NB));
++    const std::string ha(64, 'a'), hb(64, 'b');
++    const ImgKey A{3, 4, ha}, B{3, 4, hb};
++    // the same tokens for both images: text 1 2 3, four identical placeholders, then the question
++    const std::vector<int32_t> P = {1, 2, 3, -5, -6, -7, -8};
++    std::vector<int32_t> Q1 = P; Q1.insert(Q1.end(), {9, 10});    // question 1 (restore candidates: up to N - 1)
++    std::vector<int32_t> Q2 = P; Q2.insert(Q2.end(), {11, 12});   // an edited question
++    struct Cfg { const char * name; int n_vram; size_t host; };
++    for (Cfg c : {Cfg{"device", 4, 0}, Cfg{"host", 0, 64 << 20}, Cfg{"spill", 1, 64 << 20}, Cfg{"evict", 1, NB}}) {
++        const bool keep = std::string(c.name) != "evict";   // every checkpoint stays (hits are required)
++        {   // the second-save collision: A saved, B at the same tokens twice, then B and A restored
++            CheckpointStore ck({{g_dev, NB}}, c.n_vram, c.host);
++            Caller k{ck};
++            set_state(11); k.save(P, {A});
++            set_state(22); k.save(P, {B});
++            k.save(P, {B});
++            set_state(0); check(c.name, "collision: restore B after A,B,B saves", k.restore(Q1, {B}), P.size(), 22, true);
++            set_state(0); check(c.name, "collision: restore A after A,B,B saves", k.restore(Q1, {A}), P.size(), 11, false);
++        }
++        {   // the same image saved twice: still one hit with its bytes
++            CheckpointStore ck({{g_dev, NB}}, c.n_vram, c.host);
++            Caller k{ck};
++            set_state(11); k.save(P, {A}); k.save(P, {A});
++            set_state(0); check(c.name, "same image A saved twice, restore A", k.restore(Q1, {A}), P.size(), 11, keep);
++            set_state(0); check(c.name, "unchanged A, edited question: restore", k.restore(Q2, {A}), P.size(), 11, keep);
++            set_state(0); check_miss(c.name, "B against A's checkpoint", k.restore(Q1, {B}));
++        }
++        {   // text and images in one store; more checkpoints than VRAM slots (spill, LRU)
++            CheckpointStore ck({{g_dev, NB}}, c.n_vram, c.host);
++            Caller k{ck};
++            const std::vector<int32_t> T = {1, 2, 3, 4, 5};
++            set_state(33); k.save(T, {});
++            set_state(11); k.save(P, {A});
++            set_state(22); k.save(P, {B});
++            std::vector<int32_t> P2 = P; P2.push_back(9);   // a longer prefix with A (the N - 1 checkpoint)
++            set_state(44); k.save(P2, {A});
++            std::vector<int32_t> T2 = T; T2.push_back(6);
++            set_state(0); check(c.name, "text-only prefix with image checkpoints", k.restore(T2, {}), T.size(), 33, keep);
++            set_state(0); check(c.name, "B among A, B, A-longer", k.restore(Q1, {B}), P.size(), 22, false);
++            set_state(0); check(c.name, "A among A, B, A-longer (longest)", k.restore(Q1, {A}), P2.size(), 44, keep);
++            set_state(0); check_miss(c.name, "text request on image tokens", ck.restore_longest(Q1, g_s));
++        }
++    }
++    G9_CK(hipFree(g_dev));
++    printf("%s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
++    return fails ? 1 : 0;
++}
+diff --git a/tools/g9-server.cpp b/tools/g9-server.cpp
+index 1bc650ced8c8e81321aa2daebdb397911cc3b759..d8e49af753b49357467eb23bd6d0ac1640e8219e 100644
+--- a/tools/g9-server.cpp
++++ b/tools/g9-server.cpp
+@@ -20,7 +20,8 @@
+ // short, encoded in pairs with timestamps (src/text/video.h). /v1/models meta.video says whether video works.
+ // Inkling 2 Mini files (arch inkling2_loop) run on InkEngine: one sequence at a time (requests queue), the prompt in
+ // chunks (Inkling::forward), plain sampling; prefix reuse and checkpoints (conv states + SWA rings, ~0.2 GB each)
+-// as a Qwen slot. --mtp, --slots > 1 and --mmproj are refused.
++// as a Qwen slot. --mtp and --slots > 1 are refused. --mmproj (still images): the rows enter at ordinary sequential
++// positions after the input norm (Inkling::forward_rows); a span is reused whole (its image SHA-256 and row count) or recomputed.
+ #include "httplib.h"
+ #include <nlohmann/json.hpp>
+ #include "chat.h"
+@@ -31,6 +32,7 @@
+ #include "inkling.h"
+ #include "text.h"
+ #include "ckpt.h"
++#include "img_ident.h"
+ #include "vision.h"
+ #include "g9-stream.h"
+ #include "g9-rag.h"   // --embed / --rerank (embeddings and reranking, off by default)
+@@ -64,7 +66,9 @@ using clk = std::chrono::steady_clock;
+ 
+ // an image in a prompt: its rows are T[at .. at + nx * ny) (negative ids), embd holds them (n_embd floats each)
+ struct ImgSpan {
+-    int at = 0, nx = 0, ny = 0;
++    int at = 0, nx = 0, ny = 0;   // rows nx * ny; seq: rows at ordinary sequential positions (Inkling), nx = rows, ny = 1
++    bool seq = false;
++    std::string id;               // the image file's SHA-256 (Vision), the span's full identity with at and its rows
+     std::shared_ptr<const std::vector<float>> embd;
+ };
+ struct GenReq {
+@@ -73,6 +77,7 @@ struct GenReq {
+     int logprobs = -1;           // >= 0: record each generated token's log-probability and this many alternatives
+     std::vector<std::string> stop;
+     std::vector<ImgSpan> imgs;   // in order
++    int enc_hits = 0;            // images taken from Vision's encoder cache (encoder reuse; decoder-prefix reuse is GenOut)
+     std::vector<int32_t> keep;   // sorted: control tokens printed into the reply (the template's preserved tokens)
+     std::shared_ptr<const common_chat_params> grammar;   // tools with tool_choice auto: its lazy tool-call grammar
+     // Inkling, tool_choice required: a text block, or a second thinking block, opens a tool block instead
+@@ -104,6 +109,7 @@ struct GenOut {
+     std::string text, finish = "stop";
+     std::string stop_word;   // the request's stop string that ended the reply, if one did
+     int n_prompt = 0, n_gen = 0, n_reused = 0, cycles = 0, accepted = 0;
++    int img_rows = 0, img_rows_reused = 0, enc_hits = 0;   // image rows in the prompt / in the reused decoder prefix
+     double t_prompt = 0, t_gen = 0;
+ };
+ 
+@@ -284,6 +290,7 @@ public:
+     GenOut generate(const std::vector<int32_t> & T, const GenReq & r, const std::function<bool(const std::string &, bool)> & on_text) override {
+         if (T.empty()) throw std::runtime_error("empty prompt");
+         if ((int) T.size() + 8 > n_ctx_) throw std::runtime_error("prompt longer than the context (" + std::to_string(n_ctx_) + ")");
++        for (auto & im : r.imgs) if (im.seq) throw std::runtime_error("internal: sequential image rows on the M-RoPE engine");
+         auto j = std::make_shared<Job>();
+         j->T = T; j->r = r;
+         { std::lock_guard<std::mutex> lk(qm_); q_.push_back(j); }
+@@ -794,38 +801,81 @@ public:
+     GenOut generate(const std::vector<int32_t> & T, const GenReq & r, const std::function<bool(const std::string &, bool)> & on_text) override {
+         if (T.empty()) throw std::runtime_error("empty prompt");
+         if ((int) T.size() + 8 > n_ctx_) throw std::runtime_error("prompt longer than the context (" + std::to_string(n_ctx_) + ")");
+-        if (!r.imgs.empty()) throw std::runtime_error("this model takes no images");
++        for (auto & im : r.imgs) {   // image rows: sequential spans only (Vision::sequential), inside the prompt, not its last token
++            if (!im.seq || im.ny != 1 || !im.embd) throw std::runtime_error("internal: Inkling takes sequential image rows only");
++            if (im.at < 0 || im.at + im.nx >= (int) T.size()) throw std::runtime_error("internal: an image span outside the prompt");
++            if ((int) im.embd->size() != im.nx * mc_.ink.n_embd) throw std::runtime_error("internal: image rows are not the decoder width");
++            if (im.id.empty()) throw std::runtime_error("internal: an image span without its identity");
++        }
+         std::lock_guard<std::mutex> lk(mu_);
+         Inkling & m = *m_;
+         GenOut out;
+         const int N = (int) T.size();
+         out.n_prompt = N;
+         auto t0 = clk::now();
++        // a prefix length that cuts an image span: back to the span's start (a span is reused whole or recomputed)
++        auto uncut = [&](size_t n) {
++            for (auto & im : r.imgs) if ((size_t) im.at < n && n < (size_t) (im.at + im.nx)) return (size_t) im.at;
++            return n;
++        };
++        // this request's image spans, by full identity (position, rows, image SHA-256)
++        std::vector<ImgKey> req;
++        for (auto & im : r.imgs) req.push_back({im.at, im.nx, im.id});
+         // prefix reuse; else the longest checkpoint within the prefix T shares with the state (a checkpoint holds no
+-        // full-attention rows: those past the shared prefix may belong to another prompt now)
++        // full-attention rows: those past the shared prefix may belong to another prompt now). Images: the shared
++        // prefix ends at the first image span (of the state's or the request's) whose identity differs, whatever its
++        // placeholder ids; a checkpoint is taken only if the image spans it holds are the request's.
+         size_t L = 0;
+         while (L < cur_.size() && L < T.size() && cur_[L] == T[L]) ++L;
++        L = std::min(L, img_agree(cur_imgs_, req, L));
++        if (!r.imgs.empty()) L = uncut(L);
+         if (L < cur_.size() || L >= (size_t) N || m.n_past() != (int) cur_.size()) {
+             const std::vector<int32_t> pre(T.begin(), T.begin() + std::min<size_t>(L, N - 1));
+-            const size_t rr = ck_->restore_longest(pre, m.stream());
++            size_t rr = ck_->restore_longest(pre, m.stream(), [&](const std::vector<int32_t> & p, const std::string & id) { return id == img_ident(req, p.size()); });
++            if (rr > 0 && uncut(rr) != rr) rr = 0;   // never inside an image: cold (the safe fallback)
+             if (rr == 0) m.reset();
+             m.set_n_past((int) rr);
+             cur_.assign(T.begin(), T.begin() + rr);
+             L = rr;
+         }
++        cur_imgs_.clear();   // the state's spans: below L now, the request's as the prefill goes (whole spans)
++        for (auto & k : req) if ((size_t) k.at < L) cur_imgs_.push_back(k);
+         out.n_reused = (int) L;
++        out.enc_hits = r.enc_hits;
++        for (auto & im : r.imgs) {
++            out.img_rows += im.nx;
++            out.img_rows_reused += std::max(0, std::min((int) L, im.at + im.nx) - im.at);
++        }
++        std::vector<const float *> rows;   // forward_rows: a chunk's image rows (null: a text token)
+         try {
+             auto feed = [&](int a, int e) {
+                 while (a < e) {
+                     const int n = std::min(m.n_ubatch(), e - a);
+-                    m.forward(&T[a], n, false);
++                    bool img = false;
++                    if (!r.imgs.empty()) {
++                        rows.assign(n, nullptr);
++                        for (auto & im : r.imgs)
++                            for (int t = std::max(a, im.at); t < std::min(a + n, im.at + im.nx); ++t) {
++                                rows[t - a] = im.embd->data() + (size_t) (t - im.at) * mc_.ink.n_embd;
++                                img = true;
++                            }
++                    }
++                    if (img) m.forward_rows(&T[a], rows.data(), n);
++                    else m.forward(&T[a], n, false);
+                     cur_.insert(cur_.end(), T.begin() + a, T.begin() + a + n);
+                     a += n;
+                 }
+             };
++            // images: a checkpoint where the last image span ends, so a later question about the same images (an
++            // edited tail) restores there instead of encoding nothing but prefilling every row again. Cold and warm
++            // requests split the prefill at the same place.
++            int z = 0;
++            for (auto & im : r.imgs) z = std::max(z, im.at + im.nx);
++            if ((int) L < z && z < N - 1) { feed((int) L, z); ck_save(std::vector<int32_t>(T.begin(), T.begin() + z), req); L = z; }
+             // checkpoint after N - 1 tokens (the next turn shares the prompt, rarely the reply's rendering)
+-            if ((int) L < N - 1) { feed((int) L, N - 1); ck_->save(std::vector<int32_t>(T.begin(), T.end() - 1), m.stream()); }
++            if ((int) L < N - 1) { feed((int) L, N - 1); ck_save(std::vector<int32_t>(T.begin(), T.end() - 1), req); }
+             feed(std::max((int) L, N - 1), N);
++            cur_imgs_ = req;
+             Sampler smp(r.sp, m.n_vocab());
+             if (r.grammar) smp.set_tool_grammar(*tx, *r.grammar);   // response_format (a lazy grammar from <|content_text|>)
+             std::vector<float> lg(m.n_vocab());
+@@ -875,11 +925,14 @@ public:
+             }
+             out.t_gen = std::chrono::duration<double>(clk::now() - t1).count();
+         } catch (...) {
+-            m.reset(); cur_.clear();   // the state is unknown after an error: the next request restores or starts over
++            m.reset(); cur_.clear(); cur_imgs_.clear();   // the state is unknown after an error: the next request restores or starts over
+             throw;
+         }
+         fprintf(stderr, "g9-server: prompt %d (%d reused) %.2f s, %d generated (%s), %.1f tok/s\n", out.n_prompt, out.n_reused, out.t_prompt,
+                 out.n_gen, out.finish.c_str(), out.t_gen > 0 ? out.n_gen / out.t_gen : 0.0);
++        if (!r.imgs.empty())
++            fprintf(stderr, "g9-server: images %zu, rows %d: encoder cache hits %d, decoder prefix reused %d of %d image rows (%d of %d tokens)\n",
++                    r.imgs.size(), out.img_rows, out.enc_hits, out.img_rows_reused, out.img_rows, out.n_reused, out.n_prompt);
+         on_text(out.text, true);
+         return out;
+     }
+@@ -889,6 +942,9 @@ private:
+     std::unique_ptr<Inkling> m_;
+     std::unique_ptr<CheckpointStore> ck_;
+     std::vector<int32_t> cur_;   // the tokens the state holds
++    // the image spans the state holds, by full identity (src/core/img_ident.h)
++    std::vector<ImgKey> cur_imgs_;
++    void ck_save(const std::vector<int32_t> & p, const std::vector<ImgKey> & req) { ck_->save(p, m_->stream(), img_ident(req, p.size())); }
+     int n_ctx_;
+     std::mutex mu_;
+ };
+@@ -1056,7 +1112,7 @@ int main(int argc, char ** argv) {
+         arch = mc.arch;
+         if (arch != Arch::QWEN35 && arch != Arch::INKLING) throw std::runtime_error("unsupported architecture");
+         if (arch == Arch::INKLING) {
+-            if (n_slots > 1 || !mmproj.empty()) throw std::runtime_error("Inkling: no --slots > 1 or --mmproj");
++            if (n_slots > 1) throw std::runtime_error("Inkling: no --slots > 1");
+             if (mtp_d > 0) fprintf(stderr, "g9-server: no MTP head: --mtp off\n");
+             mtp_d = 0;
+             n_ctx = fit_ctx(fit_ink(ff, mc.ink, getenv("G9_INK_UB") ? atoi(getenv("G9_INK_UB")) : InkOptions().n_ubatch, 4, kv_q8),
+@@ -1411,14 +1467,17 @@ int main(int argc, char ** argv) {
+             for (auto & s : segs) {
+                 if (!s.image) { p.toks.insert(p.toks.end(), s.toks.begin(), s.toks.end()); continue; }
+                 ImgSpan im;
+-                im.at = (int) p.toks.size(); im.nx = s.nx; im.ny = s.ny;
++                im.at = (int) p.toks.size(); im.nx = s.nx; im.ny = s.ny; im.seq = s.seq; im.id = s.id;
+                 uint64_t h = 1469598103934665603ull;   // FNV-1a of the image id (SHA-256 hex), then one id a row
+                 for (unsigned char c : s.id) { h ^= c; h *= 1099511628211ull; }
++                // sequential spans: the row count joins the identity too (prefix reuse matches image id and rows)
++                if (s.seq) for (int k = 0; k < 4; ++k) { h ^= (unsigned char) (s.nx >> (8 * k)); h *= 1099511628211ull; }
+                 for (int k = 0; k < s.nx * s.ny; ++k)
+                     p.toks.push_back(-1 - (int32_t) (((h + (uint64_t) k * 0x9E3779B97F4A7C15ull) >> 33) & 0x3FFFFFFF));
+                 im.embd = std::make_shared<const std::vector<float>>(std::move(s.embd));
+                 g.imgs.push_back(im);
+             }
++            g.enc_hits = hits;
+             fprintf(stderr, "g9-server: %zu image%s (%d from the encoder cache) in %.0f ms (%s encoder), %zu prompt tokens, encode %.1f ms\n",
+                     images.size(), images.size() == 1 ? "" : "s", hits, ems, vis->encoder_backend(), p.toks.size(), encode_ms);
+         }
+@@ -1466,6 +1525,7 @@ int main(int argc, char ** argv) {
+             json t = {{"prompt_n", o.n_prompt - o.n_reused}, {"cache_n", o.n_reused}, {"prompt_ms", o.t_prompt * 1e3},
+                       {"predicted_n", o.n_gen}, {"predicted_ms", o.t_gen * 1e3}, {"predicted_per_second", o.t_gen > 0 ? o.n_gen / o.t_gen : 0.0}};
+             if (o.cycles) t["draft_accepted_per_cycle"] = (double) o.accepted / o.cycles;
++            if (o.img_rows) { t["image_rows"] = o.img_rows; t["image_rows_reused"] = o.img_rows_reused; t["image_encoder_cache_hits"] = o.enc_hits; }
+             return t;
+         };
+         // logprobs (asked for): every generated token, reasoning and tool-call tokens included, as OpenAI's content list

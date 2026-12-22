@@ -1,0 +1,17 @@
+{
+  "id": "checkpoint-allocation",
+  "base": "7298755a6458cfa71a5c231b44dd2d10ed7f48c9",
+  "tip": "d81ac9d6242a0c07c49707c88a0f79d9219fb74a",
+  "status": "historical",
+  "upstream": "Landed under a new commit in v2.0 via f1bc9dc (PR #16)",
+  "requires": [],
+  "patches": [
+    {
+      "file": "01-d81ac9d6242a.patch",
+      "commit": "d81ac9d6242a0c07c49707c88a0f79d9219fb74a",
+      "subject": "Evict a checkpoint when its pinned host allocation fails",
+      "sha256": "519cf060aaa6fa9aac598e6ac572e94878abee771fc9ca396c30cd86e0b36d13",
+      "tree": "f25a6c39b761465bbd1d6424afa74c13a4f8e00b"
+    }
+  ]
+}

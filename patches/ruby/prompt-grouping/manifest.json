@@ -1,0 +1,17 @@
+{
+  "id": "prompt-grouping",
+  "base": "9761cca71b00846c329a67b536b8055e854975f4",
+  "tip": "f9d6a2e0d0747daff47fef349b0f581835b5c22e",
+  "status": "experimental",
+  "upstream": "Proposed in #56 against v2.2.0",
+  "requires": [],
+  "patches": [
+    {
+      "file": "01-f9d6a2e0d074.patch",
+      "commit": "f9d6a2e0d0747daff47fef349b0f581835b5c22e",
+      "subject": "Share prompt grouping between text and vision",
+      "sha256": "cc9739dbb597b906993a4f555568a3f6b383385dbc0ee550a9e1d8c254752c85",
+      "tree": "5f8d6e505485b24c670cd2efdbbec6b9678913e5"
+    }
+  ]
+}

@@ -1,0 +1,225 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 504180c82e2250a35728c873d49cff01261e0cfc..b81b0e35a2ff2cbdd696221b08f17704cb1a6dba 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -100,6 +100,10 @@ set_target_properties(g9-inktools-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMA
+ add_executable(g9-stream-test EXCLUDE_FROM_ALL tools/g9-stream-test.cpp)
+ target_link_libraries(g9-stream-test PRIVATE llama-common)
+ set_target_properties(g9-stream-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
++add_executable(g9-inkstream-test EXCLUDE_FROM_ALL tools/g9-inkstream-test.cpp src/text/text.cpp)
++target_link_libraries(g9-inkstream-test PRIVATE llama-common)
++target_include_directories(g9-inkstream-test PRIVATE src/text)
++set_target_properties(g9-inkstream-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+ add_executable(g9-q4tools-test EXCLUDE_FROM_ALL tools/g9-q4tools-test.cpp src/text/text.cpp)
+ target_link_libraries(g9-q4tools-test PRIVATE llama-common)
+ target_include_directories(g9-q4tools-test PRIVATE src/text)
+diff --git a/src/text/text.cpp b/src/text/text.cpp
+index 7f9e1226052f66bfd6796fddd06e007f8dc32295..8e7d1d3362f8a96f82a4358056a99b3190b5d930 100644
+--- a/src/text/text.cpp
++++ b/src/text/text.cpp
+@@ -146,7 +146,8 @@ static bool ink_tool_call_any(const std::string & body, common_chat_tool_call &
+     } catch (const std::exception &) { return false; }
+ }
+ 
+-common_chat_msg Text::inkling_parse(const std::string & text, bool tools, bool partial) {
++common_chat_msg Text::inkling_parse(const std::string & text, bool tools, bool partial, size_t * end_at) {
++    if (end_at) *end_at = std::string::npos;
+     static const std::string H = "<|message_model|>", TH = "<|content_thinking|>", TX = "<|content_text|>",
+                              TJ = "<|content_invoke_tool_json|>", END = "<|end_message|>";
+     common_chat_msg m;
+@@ -184,6 +185,7 @@ common_chat_msg Text::inkling_parse(const std::string & text, bool tools, bool p
+             if (st == TOOL) close_tool(true);
+             else if (st == HEAD) { m.content += label; label.clear(); }
+             st = OUT; i = p + END.size();
++            if (end_at) *end_at = i;
+         } else if (at(H)) {
+             if (st == TOOL) close_tool(true);   // a header inside an open tool block: that block is over
+             else if (st == HEAD) { m.content += label; label.clear(); }
+diff --git a/src/text/text.h b/src/text/text.h
+index 9a062b06e218f0b1270d25028921b4fb51c8acfd..741fd06f90fc3cae3ad77fab5f73d504e9774e52 100644
+--- a/src/text/text.h
++++ b/src/text/text.h
+@@ -56,7 +56,10 @@ public:
+     // arguments = the raw args JSON). partial: the text is a streaming prefix; the result then only grows as the text
+     // does (common_chat_msg_diff needs that): a call shows once its name is read, its arguments as they come, a cut-off
+     // control token waits. Without tools a tool block stays in the content as text.
+-    static common_chat_msg inkling_parse(const std::string & text, bool tools = false, bool partial = false);
++    // end_at (optional): set to the byte offset just past the last <|end_message|> the parser consumed (npos: none);
++    // the reply-recovery step counts the text up to there as read, so it never re-sends the delimiter
++    static common_chat_msg inkling_parse(const std::string & text, bool tools = false, bool partial = false,
++                                         size_t * end_at = nullptr);
+ 
+ private:
+     llama_model * model_ = nullptr;
+diff --git a/tools/g9-inkstream-test.cpp b/tools/g9-inkstream-test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..01f842796f44d1b6d7a835d63b77412ba841e307
+--- /dev/null
++++ b/tools/g9-inkstream-test.cpp
+@@ -0,0 +1,87 @@
++// g9-inkstream-test: CPU only. Inkling replies through g9-server's reply path: Text::inkling_parse driven by StreamGuard,
++// once as the non-streaming handler does (one final step) and once as the streaming one does (every prefix, then the
++// final step). The end-of-block token the parser consumed must never come back as content.
++#include "g9-stream.h"
++#include "text.h"
++#include <cstdio>
++#include <stdexcept>
++#include <string>
++
++using g9::Text;
++
++static int fails = 0;
++static const std::string H = "<|message_model|>", TH = "<|content_thinking|>", TX = "<|content_text|>",
++                         TJ = "<|content_invoke_tool_json|>", E = "<|end_message|>";
++
++struct Got { std::string r, c, name, args; size_t calls = 0; };
++
++static void take(Got & g, const std::vector<common_chat_msg_diff> & d) {
++    for (auto & x : d) {
++        g.r += x.reasoning_content_delta; g.c += x.content_delta;
++        if (x.tool_call_index != std::string::npos) {
++            if (!x.tool_call_delta.name.empty()) { g.name += x.tool_call_delta.name; ++g.calls; }
++            g.args += x.tool_call_delta.arguments;
++        }
++    }
++}
++
++static void check(const char * what, const char * mode, const Got & g, const std::string & r, const std::string & c,
++                  const std::string & name, const std::string & args, bool markup_ok = false) {
++    const bool leak = !markup_ok && (g.c.find("<|") != std::string::npos || g.r.find("<|") != std::string::npos);
++    const bool ok = !leak && g.r == r && g.c == c && g.name == name && g.args == args;
++    printf("%s %s [%s]\n", ok ? "PASS" : "FAIL", what, mode);
++    if (!ok) { ++fails; printf("  reasoning [%s]\n  content [%s]\n  call [%s] args [%s]\n", g.r.c_str(), g.c.c_str(), g.name.c_str(), g.args.c_str()); }
++}
++
++static void run(const char * what, const std::string & text, bool tools, const std::string & r, const std::string & c,
++                const std::string & name = "", const std::string & args = "") {
++    auto parse = [tools](const std::string & t, bool partial) { return Text::inkling_parse(t, tools, partial); };
++    auto consumed = [tools](const std::string & t) { size_t e; Text::inkling_parse(t, tools, false, &e); return e; };
++    {   // non-streaming: g9-server runs one final step on the whole reply
++        StreamGuard guard; guard.consumed_end = consumed; Got g;
++        take(g, guard.step(text, true, parse));
++        check(what, "non-streaming", g, r, c, name, args);
++    }
++    {   // streaming: every byte prefix, then the final step
++        StreamGuard guard; guard.consumed_end = consumed; Got g;
++        for (size_t n = 1; n < text.size(); ++n) take(g, guard.step(text.substr(0, n), false, parse));
++        take(g, guard.step(text, true, parse));
++        check(what, "streaming", g, r, c, name, args);
++    }
++}
++
++// the parse throws on every step: the recovery fallback must still send the raw reply (v1.1.4 behaviour), with and
++// without the Inkling hook (the hook is only consulted when the final parse was taken)
++static void run_failing(const char * what, const std::string & text, bool hook) {
++    auto parse = [](const std::string &, bool) -> common_chat_msg { throw std::runtime_error("no parse"); };
++    auto consumed = [](const std::string & t) { size_t e; Text::inkling_parse(t, false, false, &e); return e; };
++    for (int streaming = 0; streaming < 2; ++streaming) {
++        StreamGuard guard; if (hook) guard.consumed_end = consumed; Got g;
++        if (streaming) for (size_t n = 1; n < text.size(); ++n) take(g, guard.step(text.substr(0, n), false, parse));
++        take(g, guard.step(text, true, parse));
++        check(what, streaming ? "streaming" : "non-streaming", g, "", text, "", "", true);
++    }
++}
++
++int main() {
++    const std::string js = R"({"reasoning": "look it up", "action": {"tool": "lookup", "key": "a<b"}})";
++    run("JSON answer, no thinking", H + TX + js + E, false, "", js);
++    // text outside a block is content (inkling_parse, unchanged); only the consumed token must not come back
++    run("JSON answer, trailing newline", H + TX + js + E + "\n", false, "", js + "\n");
++    run("plain text answer", H + TX + "Hello there." + E, false, "", "Hello there.");
++    run("thinking then answer", H + TH + "The user wants a lookup." + E + H + TX + js + E, false, "The user wants a lookup.", js);
++    run("thinking only (cut off before the answer)", H + TH + "still thinking" + E, false, "still thinking", "");
++    run("tool call", H + TH + "Need it." + E + H + "lookup" + TJ + R"({"name":"lookup","args":{"key":"a"}})" + E, true,
++        "Need it.", "", "lookup", R"({"key":"a"})");
++    // text after the last block: inkling_parse itself returns it as content (not the recovery path)
++    run("text after the last block (parser reads it)", H + TX + "ok" + E + "stray", false, "", "okstray");
++    // the answer is a substring of the delimiter: recovery must not find it inside <|end_message|> (fails on v1.1.4)
++    run("answer is 'end'", H + TX + "end" + E, false, "", "end");
++    run("answer is 'message'", H + TH + "t" + E + H + TX + "message" + E, false, "t", "message");
++    // a parser that fails before consuming anything: the literal reply still comes back as content
++    run_failing("failing parser, literal delimiter, no hook", E, false);
++    run_failing("failing parser, literal delimiter, Inkling hook", E, true);
++    run_failing("failing parser, Inkling reply, Inkling hook", H + TX + "ok" + E, true);
++    printf("%s: %d failure(s)\n", fails ? "FAIL" : "PASS", fails);
++    return fails ? 1 : 0;
++}
+diff --git a/tools/g9-server.cpp b/tools/g9-server.cpp
+index d268029899405273eb347fa418a64f8e614a721e..5fefa12ac86d5a27d5f5ef774fad54dc67501fd4 100644
+--- a/tools/g9-server.cpp
++++ b/tools/g9-server.cpp
+@@ -951,6 +951,11 @@ int main(int argc, char ** argv) {
+             if (ink_chat) return Text::inkling_parse(text, ink_tools, partial);
+             return common_chat_parse(common_chat_input(text), partial, *pp);
+         };
++        // Inkling: where its last consumed <|end_message|> ends, so the final step never re-sends the delimiter
++        std::function<size_t(const std::string &)> consumed;
++        if (ink_chat) consumed = [ink_tools](const std::string & text) {
++            size_t e; Text::inkling_parse(text, ink_tools, false, &e); return e;
++        };
+         auto usage = [](const GenOut & o) {
+             return json{{"prompt_tokens", o.n_prompt}, {"completion_tokens", o.n_gen}, {"total_tokens", o.n_prompt + o.n_gen}};
+         };
+@@ -965,7 +970,7 @@ int main(int argc, char ** argv) {
+             try { o = gen_counted(eng, toks, g, [](const std::string &, bool) { return true; }); }
+             catch (const std::exception & e) { res.status = 500; res.set_content(json{{"error", {{"message", e.what()}}}}.dump(), "application/json"); return; }
+             common_chat_msg msg;
+-            { StreamGuard guard; guard.step(o.text, true, parse); msg = guard.prev; msg.role = "assistant"; }   // same rescue as streaming
++            { StreamGuard guard; guard.consumed_end = consumed; guard.step(o.text, true, parse); msg = guard.prev; msg.role = "assistant"; }   // same rescue as streaming
+             json mj = json::parse(msg.to_json_oaicompat().dump());
+             mj["role"] = "assistant";
+             if (mj.contains("tool_calls")) for (auto & tc : mj["tool_calls"]) if (!tc.contains("id") || tc["id"].get<std::string>().empty()) tc["id"] = rand_id("call_");
+@@ -977,7 +982,7 @@ int main(int argc, char ** argv) {
+             return;
+         }
+         res.set_header("Cache-Control", "no-cache");
+-        res.set_chunked_content_provider("text/event-stream", [&eng, toks, g, id, created, alias, parse, usage, timings](size_t, httplib::DataSink & sink) {
++        res.set_chunked_content_provider("text/event-stream", [&eng, toks, g, id, created, alias, parse, consumed, usage, timings](size_t, httplib::DataSink & sink) {
+             // G9_SSE_PING: seconds of silence before a keep-alive comment (default 15, 0 off)
+             const int ping = getenv("G9_SSE_PING") ? atoi(getenv("G9_SSE_PING")) : 15;
+             KeepAlive ka([&sink](const char * p, size_t n) { return sink.write(p, n); }, std::chrono::seconds(ping));
+@@ -988,6 +993,7 @@ int main(int argc, char ** argv) {
+             };
+             send(chunk(json{{"role", "assistant"}, {"content", nullptr}}, nullptr));
+             StreamGuard guard;
++            guard.consumed_end = consumed;
+             bool any_tool = false;
+             auto push = [&](const std::string & text, bool final) {
+                 for (auto & d : guard.step(text, final, parse)) {
+diff --git a/tools/g9-stream.h b/tools/g9-stream.h
+index 33aae38e7165fb1faf5e3aeab29374f8d61496ea..00f5d4e8bbc6f8df1f50e6d595ee604cb1aa252c 100644
+--- a/tools/g9-stream.h
++++ b/tools/g9-stream.h
+@@ -58,6 +58,9 @@ struct KeepAlive {
+ struct StreamGuard {
+     common_chat_msg prev;       // what the client has
+     bool warned = false;
++    // optional, from a parser that knows its own delimiters (Inkling): the offset just past the last block close it
++    // consumed in the reply (npos: none). Used only when the final step's parse was taken; text up to there is read.
++    std::function<size_t(const std::string &)> consumed_end;
+ 
+     template <class Parse>      // parse(text, partial) -> common_chat_msg, may throw
+     std::vector<common_chat_msg_diff> step(const std::string & text, bool final, Parse && parse) {
+@@ -79,7 +82,7 @@ struct StreamGuard {
+             warned = true;
+             fprintf(stderr, "g9-server: a partial parse failed or lost text or a tool call - step skipped, kept %zu call(s)\n", prev.tool_calls.size());
+         }
+-        if (final) send_unused(text, d);
++        if (final) send_unused(text, d, ok);
+         return d;
+     }
+ 
+@@ -113,8 +116,12 @@ struct StreamGuard {
+     }
+ 
+     // send the reply text the client never got: as content, unless a tool call was sent (raw markup would confuse it)
+-    void send_unused(const std::string & text, std::vector<common_chat_msg_diff> & d) {
++    void send_unused(const std::string & text, std::vector<common_chat_msg_diff> & d, bool parsed = false) {
+         size_t from = delivered_end(text);
++        if (parsed && consumed_end) {   // the parser read the reply up to its last block close: none of that is unused
++            const size_t c = consumed_end(text);
++            if (c != std::string::npos && c <= text.size() && from < c) from = c;
++        }
+         if (from >= text.size() || !has_text(text, from)) return;
+         const size_t e = text.find_first_not_of(" \t\r\n", from);
+         if (e != std::string::npos && text.compare(e, 8, "</think>") == 0) from = text.find_first_not_of(" \t\r\n", e + 8);   // not part of the answer

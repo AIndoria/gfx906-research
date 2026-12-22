@@ -1,0 +1,19 @@
+{
+  "id": "editable-prefix",
+  "base": "c84ea0251da930cb02c3b04d2063b6fb07a4ba25",
+  "tip": "06a3e9c0607dd5a22f020c9986a45403b058fa69",
+  "status": "historical",
+  "upstream": "Landed under a new commit in v2.0.1 via 51b10a9 (PR #17)",
+  "requires": [
+    "inkling-vision already included in the base at c84ea02"
+  ],
+  "patches": [
+    {
+      "file": "01-06a3e9c0607d.patch",
+      "commit": "06a3e9c0607dd5a22f020c9986a45403b058fa69",
+      "subject": "Keep an optional checkpoint before the editable end of a prompt",
+      "sha256": "963c7904ef6a1cacfad7a91c94d9fd055acf83ab5875b1c6ca30d7dc0a10cea1",
+      "tree": "508bdcda3e8608b8e6e1ad21ff995dd8f340c9de"
+    }
+  ]
+}
