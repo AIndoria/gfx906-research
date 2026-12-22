@@ -51,3 +51,17 @@ The second MI60 window used fresh processes in release → Pass 2 → Pass 2 →
 | 8 | 199.2 | 200.9 | 200.5 | 198.6 | +0.90% |
 
 [Aggregate tokens per second](speed.csv). The percentages compare the arithmetic means of the two reported rates per build. The raw timer is rounded to milliseconds and the printed rates to tenths. Two launches per build establish the direction on this run. They give little precision about the size of a sub-percent gain in typical use.
+
+## Same-day contributor checks
+
+[PR #55](https://github.com/G0ldd1/ruby-gfx906/pull/55) proposes this series against main. The [second panel](daily.csv) measures Ruby’s default f16 KV path on the same file and card. `stock` denotes 2.2.0 and `first` denotes the candidate, `0f97b92`. Each engine had a 120-second cooldown, a warm-up and two timed runs. Ruby row zero records the warm-up. For llama.cpp the harness performs that warm-up internally.
+
+| tok/s | Ruby 2.2.0 | Candidate | llama.cpp f7c9e79 |
+|---|---:|---:|---:|
+| Generate 128 tokens | 101.0 / 100.9 | 103.4 / 103.2 | 49.43 / 49.24 |
+| Read 512 tokens | 429.2 / 425.3 | 430.2 / 431.3 | 558.87 / 567.69 |
+| Read 8,192 tokens | 871.2 / 869.8 | 871.7 / 869.2 | 451.19 / 448.96 |
+
+We ran llama.cpp, then Ruby release, then candidate. `llama-bench -ngl 99 -fa 1 -p 512,8192 -n 128 -r 2` and `g9-gen` time different workloads. The valid before/after comparison is between the Ruby columns. Ruby used greedy generation from “The history of the Roman Empire” and capped a longer prompt to the listed sizes for prefill. The clocks and power columns are medians across samples with GPU busy ≥90% during each command, including load and warm-up activity within that command. The 140 W cap is a setting. Instantaneous readings can cross it.
+
+[Separate controls](checks.json) record the 1,152-position prefill check, 96-token greedy output digest from fresh processes and prefill KLD summary. Both builds matched. The original model and reference files stay with their respective owners.

@@ -1,0 +1,16 @@
+{
+  "stockpf": "check-pf: 1152 positions, mean KLD 0.002177, max 0.063731, same top 98.8 % -> PASS",
+  "stocklong": "689f5e4ad5f40382ef819f356202a5246f7e5a65758d3bc48c6eaafeb95c7a3d",
+  "firstpf": "check-pf: 1152 positions, mean KLD 0.002177, max 0.063731, same top 98.8 % -> PASS",
+  "firstlong": "689f5e4ad5f40382ef819f356202a5246f7e5a65758d3bc48c6eaafeb95c7a3d",
+  "stockf16prefill": [
+    "Mean KLD: 0.002946 +- 0.000258",
+    "Same top p: 97.941 %",
+    "KLD GATE PASS (mean <= 0.01, same top >= 95%)"
+  ],
+  "firstf16prefill": [
+    "Mean KLD: 0.002946 +- 0.000258",
+    "Same top p: 97.941 %",
+    "KLD GATE PASS (mean <= 0.01, same top >= 95%)"
+  ]
+}

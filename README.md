@@ -12,8 +12,8 @@ We study memory traffic, numerical accuracy and scheduling on AMD Vega GPUs. Our
 |---|---|---|---|
 | [GFX-001 · A one-second inference stall](experiments/GFX-001/) | MI50 and MI60 · Ruby 2.1.2 | A driver remap timed out while GPU queues were suspended. Changing host uploads removed the implicated registrations in the observed runs. | Trace replay · [upstreamed in 2.1.3](https://github.com/G0ldd1/ruby-gfx906/pull/38) |
 | [GFX-002 · Seven conversations on four slots](experiments/GFX-002/) | MI60 · Inkling 2 Mini | Yielding shortened stalls. Saving displaced state avoided repeated reading. | Timing, capacity and energy replay · experimental, analysis only |
-| [GFX-003 · Checking every score](experiments/GFX-003/) | MI60 · Ruby 2.2.0 | Two decode changes preserved 51,214,848 scores. Removing a rounding barrier broke the second step. | GPU procedure and [Inkling series](patches/ruby/inkling-02/) · experimental |
-| [GFX-004 · How much did weight packing buy?](experiments/GFX-004/) | MI50 · Qwen4 Q4 | Packing alone captured most of the observed improvement on three capped prompts. Both builds missed the external accuracy gate. | Independent measurements of [aberthondeleo’s #53](https://github.com/G0ldd1/ruby-gfx906/pull/53) |
+| [GFX-003 · Checking every score](experiments/GFX-003/) | MI60 · Ruby 2.2.0 | Two decode changes preserved 51,214,848 scores. Removing a rounding barrier broke the second step. | GPU procedure and [Inkling series](patches/ruby/inkling-02/) · [proposed in #55](https://github.com/G0ldd1/ruby-gfx906/pull/55) |
+| [GFX-004 · How much did weight packing buy?](experiments/GFX-004/) | MI50 · Qwen4 Q4 | Packing alone captured most of the observed improvement on three capped prompts. Both builds missed the external accuracy gate. | Independent measurements on [aberthondeleo’s #53](https://github.com/G0ldd1/ruby-gfx906/pull/53#issuecomment-7935855881) |
 | [GFX-005 · Predicting from an earlier traversal](experiments/GFX-005/) | MI60 · Inkling 2 Mini | 78.87% greedy agreement still left the proposed schedule below break-even. | Negative result · conditional cost model |
 
 ## Reproduce a result

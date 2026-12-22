@@ -25,6 +25,23 @@ def ordered():
   x=[float(r['aggregate'])for r in rows if r['writers']==width]
   print('speed',width,*x,'relative',round(100*((x[1]+x[2])/(x[0]+x[3])-1),3),'%')
 
+
+def daily():
+ import json
+ checks=json.loads(content('checks.json'))
+ for name in ['pf','long','f16prefill']:
+  assert checks['stock'+name]==checks['first'+name]
+ assert '1152 positions' in checks['stockpf'] and 'PASS' in checks['stockpf']
+ assert '0.002946' in checks['stockf16prefill'][0]
+ assert 'KLD GATE PASS' in checks['stockf16prefill'][-1]
+ rows=data('daily')
+ assert len(rows)==24
+ for n in ['0','512','8192']:
+  for model in ['stock','first','llama.cpp']:
+   timed=[r for r in rows if r['build']==model and r['prompt_n']==n and r['run']!='0']
+   assert [r['run'] for r in timed]==['1','2']
+   print('prompt size',n,model,*(round(float(r['tok_s']),2) for r in timed))
 if __name__=='__main__':
  ink()
  ordered()
+ daily()

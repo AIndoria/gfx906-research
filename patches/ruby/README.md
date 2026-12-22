@@ -6,7 +6,7 @@ The source of each change is a commit in Ruby or the [implementation fork](https
 |---|---|---|---|
 | [upload-01](upload-01/manifest.json) | `aeb5fd9` | Bounded Inkling transfers, Qwen4 staging and failure tests | Historical · upstreamed in 2.1.3 after [#38](https://github.com/G0ldd1/ruby-gfx906/pull/38) |
 | [inkling-01](inkling-01/manifest.json) | `a6a15b8` | Decode batching and 512 top-K cases | Historical · upstreamed in 2.2.0 via [#40](https://github.com/G0ldd1/ruby-gfx906/pull/40) |
-| [inkling-02](inkling-02/manifest.json) | `9761cca` | Wave reductions, attention bias and cross-build checks | Experimental · requires 2.2.0, which already contains the first series |
+| [inkling-02](inkling-02/manifest.json) | `9761cca` | Wave reductions, attention bias and cross-build checks | Experimental · [proposed in #55](https://github.com/G0ldd1/ruby-gfx906/pull/55), requires 2.2.0, which already contains the first series |
 
 Historical series preserve evidence for their original bases. Experimental series have a bounded test record. A maintained series would list each supported release and its latest validation. Upstream status is independent of maintenance. Once a change lands, use the release containing it, retire the corresponding downstream entry and retain its old manifest. A rebase gets a new series ID and new measurements.
 
