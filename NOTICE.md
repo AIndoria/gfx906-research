@@ -16,7 +16,7 @@ You may redistribute and modify the software covered by the [GNU General Public 
 
 For example, you can reuse the recorded timings in [GFX-006](experiments/GFX-006/) under CC0. The report is CC BY 4.0 and its Python replay program is GPL-3.0-only. Follow the license of the exact source revision linked by the report for the GPU implementation.
 
-Keep the license and attribution of any code you import. Research code derived from AGPL-only Ruby Indoria components must carry AGPL-3.0-only where those terms apply. Identify such code and include the applicable license with it. The MIT contribution archive remains independently usable under MIT. See the [Ruby Indoria component terms](https://github.com/AIndoria/ruby-indoria/blob/main/NOTICE.md).
+Keep the license and attribution of any code you import. Research code derived from AGPL-only ruby-indoria components must carry AGPL-3.0-only where those terms apply. Identify such code and include the applicable license with it. The MIT contribution archive remains independently usable under MIT. See the [ruby-indoria component terms](https://github.com/AIndoria/ruby-indoria/blob/main/NOTICE.md).
 
 ## Attribution
 

@@ -9,6 +9,7 @@ authors:
   - family-names: Indoria
     given-names: Abhishek
     alias: Abe
+    orcid: https://orcid.org/0009-0006-6523-4248
     affiliation: Indoria Labs
     website: https://github.com/AIndoria
 repository-code: https://github.com/AIndoria/gfx906-research

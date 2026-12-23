@@ -1,6 +1,6 @@
 # gfx906 Research
 
-Independent inference engineering by [Abhishek "Abe" Indoria](https://github.com/AIndoria) at **Indoria Labs**.
+Independent inference engineering by [Abhishek "Abe" Indoria](https://github.com/AIndoria) ([ORCID](https://orcid.org/0009-0006-6523-4248)) at **Indoria Labs**.
 
 How do you keep an answer streaming when someone else submits a long document to the same GPU? On an AMD Instinct MI60 we measured a 12.16-second gap. Letting the reader yield between layers and saving displaced conversations brought the worst gap on that workload down to 0.20 seconds. [Replay the measurements](experiments/GFX-002/) to see what each change cost.
 
