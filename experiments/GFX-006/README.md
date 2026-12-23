@@ -28,12 +28,16 @@ The probe initializes 81,937 rows with a 32,779-row prefix. Each KV row is 544 b
 Run `python3 replay.py` to recalculate the table from [the recordings](scans.txt). To repeat on one visible gfx906 device with ROCm 7.14, build the [original source](https://github.com/AIndoria/ruby-indoria/blob/b32dfc9e567382d826496d0201ae281bdd65bc2c/experiments/qwen-pages/rows.hip) at the pinned revision. Run from this directory.
 
 ```sh
+record=$PWD
+trial=$(mktemp -d)
+cd "$trial"
 git clone https://github.com/AIndoria/ruby-indoria.git
 git -C ruby-indoria show b32dfc9e567382d826496d0201ae281bdd65bc2c:experiments/qwen-pages/rows.hip >rows.hip
-echo "$(cat source.sha256)  rows.hip" | sha256sum -c -
+echo "$(cat "$record/source.sha256")  rows.hip" | sha256sum -c -
 hipcc -std=c++17 --offload-arch=gfx906 -O3 rows.hip -o rows
 ./rows >local.txt
-python3 replay.py local.txt
+python3 "$record/replay.py" local.txt
+cd "$record"
 ```
 
 These are synthetic memory scans. They cannot establish end-to-end decode throughput, a break-even relocation frequency, or correct Qwen attention, sparse indexing and speculative decoding on shared histories. A capacity experiment should compare two independent continuations of one long prompt, retaining each branch’s private tail and recurrent state.
