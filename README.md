@@ -1,6 +1,6 @@
 # gfx906 Research
 
-Independent inference engineering by [Abe Indoria](https://github.com/AIndoria) at **Indoria Labs**.
+Independent inference engineering by [Abhishek "Abe" Indoria](https://github.com/AIndoria) at **Indoria Labs**.
 
 How do you keep an answer streaming when someone else submits a long document to the same GPU? On an AMD Instinct MI60 we measured a 12.16-second gap. Letting the reader yield between layers and saving displaced conversations brought the worst gap on that workload down to 0.20 seconds. [Replay the measurements](experiments/GFX-002/) to see what each change cost.
 
@@ -26,3 +26,9 @@ Run `python3 tools/replay.py` from the root with Python 3.11 or later. It verifi
 To verify the implementation, run `python3 tools/series.py /path/to/ruby` against a full Ruby clone containing the historical bases. The verifier rebuilds each Git tree in a temporary index. [Patch instructions and lifecycle](patches/ruby/) · [Contributions and credits](CREDITS.md)
 
 Abe directs this AI-assisted work, provides the hardware, chooses workloads and evaluates the results. AI coding assistants implement changes, operate tests under his direction and help analyze the evidence. Each investigation identifies what the measurements can establish.
+
+## Licensing and citation
+
+[Original research software](LICENSE) is GPL-3.0-only. [Ruby patches](patches/ruby/LICENSE) remain MIT. Original publications are CC BY 4.0 and our measurements are CC0 where applicable. See the [license map](NOTICE.md) for exceptions and contributor terms.
+
+[Cite the software](CITATION.cff) or [cite an individual experiment](CREDITS.md#citing-an-experiment) using its GFX identifier and exact revision.

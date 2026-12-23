@@ -1,6 +1,6 @@
 # Contributions and provenance
 
-**Abe Indoria · Indoria Labs** chose the deployment problems, provided and operated the systems, directed the experiments, evaluated model behavior and made the decisions about what to keep and share. Astra (OpenAI Codex) did much of the implementation, profiling, test execution, data analysis and technical drafting. Other assistants, including Lyra, offered hypotheses and reviewed selected source and recorded results. A second analysis of saved data shares the original measurement errors. We distinguish that review from rerunning an experiment on another machine.
+**Abhishek "Abe" Indoria · Indoria Labs** chose the deployment problems, provided and operated the systems, directed the experiments, evaluated model behavior and made the decisions about what to keep and share. Astra (OpenAI Codex) did much of the implementation, profiling, test execution, data analysis and technical drafting. Other assistants, including Lyra, offered hypotheses and reviewed selected source and recorded results. A second analysis of saved data shares the original measurement errors. We distinguish that review from rerunning an experiment on another machine.
 
 ## Ruby work
 
@@ -22,3 +22,20 @@
 | Independent Qwen4 measurements | [Our comment](https://github.com/G0ldd1/ruby-gfx906/pull/53#issuecomment-7935855881) · [replay](experiments/GFX-004/) | [aberthondeleo](https://github.com/aberthondeleo) developed the optimization stack in [#53](https://github.com/G0ldd1/ruby-gfx906/pull/53). We measured it and the packing change in isolation. |
 
 We use [llama.cpp](https://github.com/ggml-org/llama.cpp) for comparison and numerical references. Model weights, reference distributions and personal conversations are excluded. The [Ruby MIT notice](patches/ruby/LICENSE) accompanies the derived patches. Original project and model terms continue to apply.
+
+## Citing an experiment
+
+Use the GFX identifier, title and revision you examined. Here is a citation for the original GFX-006 measurements.
+
+> Indoria, Abhishek "Abe" (2026). *Which way does a conversation grow?* gfx906 Research, GFX-006. Indoria Labs. [Revision 30d67c9](https://github.com/AIndoria/gfx906-research/tree/30d67c97146f0b76170b97cd62a608d02d27f54b/experiments/GFX-006).
+
+For a replication, identify the engine revision, hardware and protocol as well. The [citation file](CITATION.cff) describes the repository as a whole. The [license map](NOTICE.md) explains which terms cover the code, prose and measurements.
+
+## Archiving a release
+
+1. Verify the exact revision from a clean checkout. Replay the records and check the patch trees using the [reproduction instructions](README.md#reproduce-a-result). Include negative results and limitations.
+2. Check the author, affiliation, license scope and release metadata in `CITATION.cff`. Confirm that Zenodo is connected to the intended public repository before publishing a GitHub release.
+3. Sign the selected commit with `git tag -s "$tag" "$commit" -m "$tag"`. Check `git verify-tag "$tag"` and confirm the tag resolves to the reviewed commit. Publish the verified tag and its GitHub release.
+4. Check the archived files and metadata on Zenodo. Record the version DOI, tag and full commit in the release notes. Cite the version DOI for a specific snapshot. For a separately archived experiment, include its GFX identifier, evidence, checksums, replay code, applicable licenses and source revisions.
+
+See [Zenodo’s GitHub integration](https://help.zenodo.org/docs/vcs/enable-repository/) and [GitHub’s citation guidance](https://docs.github.com/en/repositories/archiving-a-github-repository/referencing-and-citing-content).
