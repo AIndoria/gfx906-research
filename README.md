@@ -17,6 +17,7 @@ We study memory traffic, numerical accuracy and scheduling on AMD Vega GPUs. Our
 | [GFX-003 · Checking every score](experiments/GFX-003/) | MI60 · Ruby 2.2.0 | Two decode changes preserved 51,214,848 scores. Removing a rounding barrier broke the second step. | GPU procedure and [Inkling series](patches/ruby/inkling-02/) · [proposed in #55](https://github.com/G0ldd1/ruby-gfx906/pull/55) |
 | [GFX-004 · How much did weight packing buy?](experiments/GFX-004/) | MI50 · Qwen4 Q4 | Packing alone captured most of the observed improvement on three capped prompts. Both builds missed the external accuracy gate. | Independent measurements on [aberthondeleo’s #53](https://github.com/G0ldd1/ruby-gfx906/pull/53#issuecomment-7935855881) |
 | [GFX-005 · Predicting from an earlier traversal](experiments/GFX-005/) | MI60 · Inkling 2 Mini | 78.87% greedy agreement still left the proposed schedule below break-even. | Negative result · conditional cost model |
+| [GFX-006 · Which way does a conversation grow?](experiments/GFX-006/) | MI50 · Qwen4 | Reverse pages avoided movement in a synthetic layout, with 6.65–7.48% longer KV scans. | Negative result · HIP microbenchmark |
 
 ## Reproduce a result
 
