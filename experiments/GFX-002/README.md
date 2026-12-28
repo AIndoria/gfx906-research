@@ -1,10 +1,40 @@
 # Replaying seven conversations on four slots
 
-Run `python3 replay.py` in this directory with Python 3.10+. It recalculates response comparisons, stream gaps, energy, elapsed time, reuse and the storage boundary. The data cover 280 request records. The script compares each group with its corresponding baseline, including the baseline rows themselves. It does not run a model.
+I started one chat streaming and then sent Ruby six more requests in two batches. That way I could fit everyone into four slots, provided Ruby was willing to forget some of the earlier conversations. Then I sent the same prompts again and finally edited them.
+
+## Where the time went
+
+Saving the chats Ruby kicked out cut almost 40 seconds off the run. When I broke it down by round, I could see why I still had a 12-second pause.
+
+| Round | Original time | With saved chats | Original worst gap | Worst gap with saved chats |
+|---|---:|---:|---:|---:|
+| First visit | 35.51 s | 36.06 s | 12,024 ms | 12,134 ms |
+| Same prompts | 35.48 s | 14.54 s | 12,107 ms | 185 ms |
+| Edited prompts | 37.34 s | 17.87 s | 12,160 ms | 827 ms |
+
+On the first visit there’s nothing to load. Ruby still has to read all six incoming prompts while the first chat is trying to get a word in. In that round the stream went quiet about half a second in, well before the first visible answer.
+
+I calculated each round from the first send to the last completion in [requests.csv](requests.csv). For the longest gap I took the largest difference between consecutive updates in [stream.csv](stream.csv), including reasoning updates. The two runs are `control` and `d2`.
+
+## What helped
+
+| Short run | Total tokens/s | Longest gap |
+|---|---:|---:|
+| Original (`control`) | 47.20 | 12,160 ms |
+| Save displaced chats (`d2`) | 74.67 | 12,134 ms |
+| Interrupt long prompts (`d1`) | 44.59 | 228 ms |
+| Both (`combined`) | 73.89 | 465 ms |
+| Both with adaptive scheduling (`auto`) | 73.06 | 200 ms |
+
+Letting Ruby interrupt a prompt between layers helped the chat that was already streaming. The catch was that the slowest of the six new requests took 28.52 seconds on the first visit, up from 18.46. For `auto`, I let Ruby decide how long to spend on replies based on the number of queued prompts and how long each writer had been waiting.
+
+Run `python3 replay.py` here with Python 3.10 or newer. It uses 280 saved requests to check the responses, stream gaps, energy, elapsed time, reuse and storage limits against each group’s baseline. You don’t need the model.
 
 ## Conditions
 
-One AMD Instinct MI60 at 140 W, Inkling 2 Mini UD-Q4_K_XL, four 98,304-token slots, q8_0 device KV, edit checkpoints, CPU BF16 image projector, tuning off, speculation off. Build settings included Release, RUBY_PORTABLE and gfx906. The [Pass 4 baseline](https://github.com/AIndoria/ruby-gfx906/commit/8a7bf9be84dab43ef646da156e4dce1b6cb7441e) and experimental identifiers below distinguish code versions. The experimental source and private fixtures are not distributed here.
+I ran Inkling 2 Mini UD-Q4_K_XL on one AMD Instinct MI60 at 140 W with four 98,304-token slots. I used q8_0 device KV, edit checkpoints and the CPU BF16 image projector. I turned off tuning and speculation and built in Release mode with `RUBY_PORTABLE` for gfx906.
+
+I started from [Pass 4](https://github.com/AIndoria/ruby-gfx906/commit/8a7bf9be84dab43ef646da156e4dce1b6cb7441e). I’ve included the revision IDs for the experimental builds below. The replay uses the recorded data, so it doesn’t need those builds or the private inputs.
 
 | Arm | Revision | Policy |
 |---|---|---|
@@ -18,11 +48,11 @@ One AMD Instinct MI60 at 140 W, Inkling 2 Mini UD-Q4_K_XL, four 98,304-token slo
 | pool, long_pool | 8981fcf | Reserve 4,096 MiB at startup |
 | long_plus | 8981fcf | Reserve 4,160 MiB at startup |
 
-The fixed scheduler used a 250 ms target and a 60% writer setting. This governs the writer burst relative to reader work. It guarantees neither a deadline nor a particular fraction of GPU time. Each arm ran once. Groups of eight short arms and four long arms used separate input sets. Only the short set has standalone component controls.
+I set the fixed scheduler to a 250 ms target and 60% for writers. Ruby uses those settings to decide how long to keep writing before going back to reading. I ran each configuration once. The eight short runs shared one set of inputs and the four long runs shared another. I only tested each change in isolation on the short set.
 
 ## Service data
 
-Client 6 streamed a question at temperature 0.6, top-K 64, top-p 0.95 and seed 42. Following 32 nonempty updates, clients 0–2 arrived at 155 ms intervals. After they finished, clients 3–5 arrived the same way. Two requests carried simulated read-only tool results. Readers were greedy. Repeat all seven after the cold round, then edit requests. Long runs add one more round repeating the edits. At most four requests ran simultaneously. Real prompt processing was used throughout. No live Abes took part.
+Client 6 streamed a question at temperature 0.6, top-K 64, top-p 0.95 and seed 42. Following 32 nonempty updates, clients 0–2 arrived at 155 ms intervals. After they finished, clients 3–5 arrived the same way. Two requests carried simulated read-only tool results. The six new requests used greedy decoding. In the long runs I repeated the edits for a fourth round. At most four requests ran at once. Ruby processed every prompt. No live Abes took part.
 
 - `requests.csv` contains arm, zero-based round and client, input, reused and output token counts, completion duration, time to visible answer when streaming, a comparison digest and relative send time. All times are in seconds. Streaming comparisons cover visible reply, reasoning digest, count and finish. The other six compare choices including reported log probabilities. Digests preserve equality without revealing responses.
 - `stream.csv` lists update times relative to the individual chat send. Gaps include reasoning updates. The metric excludes time before the first update. Visible latency is measured separately. The p95 is the nearest rank in each small sample.
@@ -33,6 +63,6 @@ Client 6 streamed a question at temperature 0.6, top-K 64, top-p 0.95 and seed 4
 
 The extended sequence includes another document, images and cancellation. `returns.csv` records the final request on the same binary with two different reserved budgets. It is separate from the 28 requests per long arm. The final choice digest includes log probabilities. Image, cancellation and allocation-failure checks are contextual observations outside the timing replay.
 
-`capacity.csv` contains nine results from the actual archive code with device copies disabled. We replayed the recorded insertion order. `replay.py` independently models just this sequence in Python. Each row history uses 17,408 bytes per position. Each of two snapshots uses 182,091,776 bytes. Round each object up separately to 32 MiB. Round the budget down. Evict the oldest unprotected entry until the new one fits. The returning document differs at position 32,764, so its earlier snapshot at 32,640 is the usable one. Protect the incoming match when saving the final outgoing chat.
+`capacity.csv` contains nine results from the actual archive code with device copies disabled. I replayed the recorded insertion order. `replay.py` independently models just this sequence in Python. Each row history uses 17,408 bytes per position. Each of two snapshots uses 182,091,776 bytes. Round each object up separately to 32 MiB. Round the budget down. Evict the oldest unprotected entry until the new one fits. The returning document differs at position 32,764, so its earlier snapshot at 32,640 is the usable one. Protect the incoming match when saving the final outgoing chat.
 
 The script checks all nine measurements, searches each integer MiB for the breakpoint in this range and compares the two hardware observations. The exact boundary depends on the histories, insertion order and policy. The 4,159 MiB and other intermediate points are storage tests only.

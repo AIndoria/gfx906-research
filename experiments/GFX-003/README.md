@@ -1,12 +1,14 @@
 # GFX-003 · A rounding error that matching replies can miss
 
-[PR 40](https://github.com/G0ldd1/ruby-gfx906/pull/40) landed at 06:58:23 MST on December 21. Its merge commit, [5ce2ee5](https://github.com/G0ldd1/ruby-gfx906/commit/5ce2ee585aa40e02ad54bdb6b63bc5690abfb04f), has the original 0c79603 as its second parent. The tree at [Ruby 2.2.0](https://github.com/G0ldd1/ruby-gfx906/blob/9761cca71b00846c329a67b536b8055e854975f4/CHANGELOG.md) matches the PR tip for all four touched files. The release also changes other files, so I retested Pass 2.
+When I moved a memory read earlier in Inkling’s decode loop, I gave the compiler a chance to change the arithmetic. I could have compared each chat on its own with the same chat in a batch of eight and missed the problem entirely. Both paths could make the same mistake.
+
+So I saved the scores from the release build and checked the new binary against them. All 51,214,848 matched. Then I took out one rounding step to see if the test would catch it. It failed on the first score of the second step.
 
 ## Two Inkling decode changes and a regression test
 
 [Pass 2](../../patches/ruby/inkling-02/) assigns a single wave of 64 lanes to each group of residual outputs and reads the relative attention bias sooner on q8 decode. The third commit extends the existing batch test. No inference flags or serving policies change. The two runtime commits are 7a882e1 and 1a34245, followed by the regression at 0f97b92.
 
-An early bias load gives the compiler a chance to multiply and add in one instruction. That rounds once. The original GPU program rounded the product before adding the bias. Both solo and batch could change together, so comparing the two paths inside one binary can miss the problem. A saved reference lets a second binary check every resulting score.
+An early bias load gives the compiler a chance to multiply and add in one instruction. That rounds once. The original GPU program rounded the product before adding the bias. I kept the separate rounding step in the new code.
 
 | Check | 2.2.0 | Pass 2 |
 |---|---:|---:|
@@ -19,6 +21,8 @@ Each KLD run scored 1,020 positions on the same frozen llama.cpp reference. Both
 Run `python3 replay.py` here to compare the saved numerical summaries and the four timed runs.
 
 ## GPU reproduction
+
+[PR 40](https://github.com/G0ldd1/ruby-gfx906/pull/40) landed at 06:58:23 MST on December 21. Its merge commit, [5ce2ee5](https://github.com/G0ldd1/ruby-gfx906/commit/5ce2ee585aa40e02ad54bdb6b63bc5690abfb04f), has the original 0c79603 as its second parent. The tree at [Ruby 2.2.0](https://github.com/G0ldd1/ruby-gfx906/blob/9761cca71b00846c329a67b536b8055e854975f4/CHANGELOG.md) matches the PR tip for all four touched files. The release also changes other files, so I retested Pass 2.
 
 Start in a clean checkout of Ruby v2.2.0. Set SERIES to the absolute path of the inkling-02 folder, MODEL to the GGUF and BASE to the reference file. Use identical compiler settings for both release builds. For the control, apply only the test-file hunk. The baseline and candidate checkouts use the same test code. Use a new path for the binary reference. The file contains native float bytes and the test shape, so comparisons must use the same model and GPU settings. See [Ruby’s build and reference instructions](https://github.com/G0ldd1/ruby-gfx906/blob/9761cca71b00846c329a67b536b8055e854975f4/CONTRIBUTING.md).
 
@@ -37,7 +41,6 @@ done
 ```
 
 Model SHA-256 `e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3`. Reference SHA-256 `3f6e08f45e2636387ed1d053f1db734d6e72d61f650088b82cfd80f37f0b0bd1`. The offline evidence includes summaries and the first failing value. The weights, the 205 MB working file and the llama.cpp reference are excluded.
-
 
 ## Repeating in both orders
 
@@ -62,6 +65,6 @@ The second MI60 window used fresh processes in release → Pass 2 → Pass 2 →
 | Read 512 tokens | 429.2 / 425.3 | 430.2 / 431.3 | 558.87 / 567.69 |
 | Read 8,192 tokens | 871.2 / 869.8 | 871.7 / 869.2 | 451.19 / 448.96 |
 
-We ran llama.cpp, then Ruby release, then candidate. `llama-bench -ngl 99 -fa 1 -p 512,8192 -n 128 -r 2` and `g9-gen` time different workloads. The valid before/after comparison is between the Ruby columns. Ruby used greedy generation from “The history of the Roman Empire” and capped a longer prompt to the listed sizes for prefill. The clocks and power columns are medians across samples with GPU busy ≥90% during each command, including load and warm-up activity within that command. The 140 W cap is a setting. Instantaneous readings can cross it.
+I ran llama.cpp, then Ruby release, then candidate. `llama-bench -ngl 99 -fa 1 -p 512,8192 -n 128 -r 2` and `g9-gen` time different workloads. The valid before/after comparison is between the Ruby columns. Ruby used greedy generation from “The history of the Roman Empire” and capped a longer prompt to the listed sizes for prefill. The clocks and power columns are medians across samples with GPU busy ≥90% during each command, including load and warm-up activity within that command. The 140 W cap is a setting. Instantaneous readings can cross it.
 
 [Separate controls](checks.json) record the 1,152-position prefill check, 96-token greedy output digest from fresh processes and prefill KLD summary. Both builds matched. The original model and reference files stay with their respective owners.
