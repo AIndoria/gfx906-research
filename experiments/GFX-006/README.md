@@ -1,6 +1,6 @@
 # GFX-006 · Which way does a conversation grow?
 
-Can a two-slot Qwen4 server avoid relocating an active history by letting the second conversation grow from the high end of the allocation? On an MI50, reversing page order worked in a standalone GPU probe. It made the two KV scans 6.65% and 7.48% slower. We kept the movable boundary in the server. The probe leaves the separate capacity question of shared prefixes open.
+Can a two-slot Qwen4 server avoid relocating an active history by letting the second conversation grow from the high end of the allocation? On an MI50, reversing page order worked in a standalone GPU probe. It made the two KV scans 6.65% and 7.48% slower. I kept the movable boundary in the server. The probe leaves the separate capacity question of shared prefixes open.
 
 ## The tradeoff
 
@@ -40,6 +40,6 @@ python3 "$record/replay.py" local.txt
 cd "$record"
 ```
 
-These are synthetic memory scans. They cannot establish end-to-end decode throughput, a break-even relocation frequency, or correct Qwen attention, sparse indexing and speculative decoding on shared histories. A capacity experiment should compare two independent continuations of one long prompt, retaining each branch’s private tail and recurrent state.
+I timed the memory scans in isolation. To find out how often I’d have to move a chat before the extra cost of every scan paid off, I’d have to run the full decoder. For shared pages I’d also want to try two continuations of the same long prompt, each with its own tail and recurrent state, and check attention, sparse indexing and speculative decoding against independent runs.
 
-Abe Indoria, Indoria Labs. AI-assisted implementation and analysis using the row dimensions of [G0ldd1’s Ruby](https://github.com/G0ldd1/ruby-gfx906/tree/v2.2.1).
+I took the row sizes from [G0ldd1’s Ruby](https://github.com/G0ldd1/ruby-gfx906/tree/v2.2.1). [Credits and how I used AI](../../CREDITS.md)

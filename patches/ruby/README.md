@@ -1,6 +1,8 @@
 # Ruby patches
 
-Nine pull requests, 19 patches. Each series starts from the exact commit in its manifest. **Choose one series.** Applying them in table order would mix different versions of Ruby.
+These 19 patches reconstruct nine of my Ruby pull requests. Several rows start from different versions of Ruby, so [apply just the series you want](#verify-and-apply). If you're trying to find the code that shipped, follow the release links. G0ldd1 applied some of the changes by hand.
+
+The table records where things stood on December 22. [Ruby 2.2.1](https://github.com/G0ldd1/ruby-gfx906/blob/v2.2.1/CHANGELOG.md) has since shipped the Inkling changes from #55 and the image prefix fix from #56.
 
 ## Pull requests
 
@@ -25,11 +27,11 @@ Nine pull requests, 19 patches. Each series starts from the exact commit in its 
 
 [Other contributions and experimental branches](../../CREDITS.md#work-outside-pull-requests) include the Qwen4 writer budget, which reached Ruby through issue discussion.
 
-Historical series preserve released changes on their original bases. Experimental series capture work under evaluation. A maintained series would list supported releases and the latest validation for each. Preserve historical manifests when a release absorbs a change. Give rebased work a new series ID and fresh measurements.
+The manifests describe the original submissions. If you rebase a series, give it a new ID and measure it again so the old results still point to the code that produced them.
 
 ## Verify and apply
 
-From this repository run the following commands. A full clone of upstream containing the bases suffices for verification. The verifier only uses an isolated index and temporary object store. It checks each intermediate tree even when the candidate branch is unavailable.
+Run these from the research root with a full Ruby clone. The verifier checks every intermediate tree in a temporary Git index and object store. You only need the base commits, even if the original PR branch is gone.
 
 ```sh
 python3 tools/series.py /path/to/ruby
@@ -48,7 +50,7 @@ git -C ruby-test apply --index --whitespace=nowarn "$series"/*.patch
 test "$(git -C ruby-test write-tree)" = "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["patches"][-1]["tree"])' "$series/manifest.json")"
 ```
 
-Use Ruby’s build instructions on that tree. For the cross-build control, follow [GFX-003](../../experiments/GFX-003/) instead and build the test-only change first. Record the upstream SHA, series order, final tree, build flags, toolchain, binary and model digests, numerical reference and test results for each integration build. Tree equality establishes source identity. It cannot establish numerical or performance equivalence.
+Build that checkout with Ruby’s instructions. If you’re comparing logits across builds, [GFX-003](../../experiments/GFX-003/) explains how to apply the test first so both binaries run the same check. Alongside each result, keep the base SHA, patch order, final tree, build flags, toolchain, binary and model digests and numerical reference. Two builds of the same source can still give different timings or scores.
 
 ## Regenerate
 

@@ -2,9 +2,8 @@ cff-version: 1.2.0
 type: software
 title: gfx906 Research
 message: >-
-  Cite gfx906 Research by Abhishek "Abe" Indoria at Indoria Labs. For an
-  individual finding, include its GFX identifier, title and exact revision.
-  See CREDITS.md for an example and the upstream contributors.
+  For a specific experiment, include its GFX number, title and commit.
+  See CREDITS.md for an example.
 authors:
   - family-names: Indoria
     given-names: Abhishek
@@ -15,10 +14,10 @@ authors:
 repository-code: https://github.com/AIndoria/gfx906-research
 license: GPL-3.0-only
 abstract: >-
-  Replay software, measured results and reproducible Ruby patches for
-  inference experiments on AMD Vega GPUs. The software license applies to
-  original research programs. See NOTICE.md for the separate terms for
-  publications, measurements, patches and third-party material.
+  Experiments with Ruby on AMD Instinct MI50 and MI60 GPUs. The replay
+  scripts use recorded timings and model outputs to check how changes to
+  memory layout, scheduling and GPU kernels affected latency and accuracy.
+  The GPL covers my research programs. See NOTICE.md for patches, writing and data.
 keywords:
   - GPU inference
   - gfx906
