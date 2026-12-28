@@ -42,4 +42,4 @@ cd "$record"
 
 I timed the memory scans in isolation. To find out how often I’d have to move a chat before the extra cost of every scan paid off, I’d have to run the full decoder. For shared pages I’d also want to try two continuations of the same long prompt, each with its own tail and recurrent state, and check attention, sparse indexing and speculative decoding against independent runs.
 
-I took the row sizes from [G0ldd1’s Ruby](https://github.com/G0ldd1/ruby-gfx906/tree/v2.2.1). [Credits and how I used AI](../../CREDITS.md)
+I took the row sizes from [G0ldd1’s Ruby](https://github.com/G0ldd1/ruby-gfx906/tree/v2.2.1). [Credits](../../CREDITS.md)
