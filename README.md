@@ -33,4 +33,4 @@ That checks the files and reruns the calculations on the saved measurements. For
 
 To check the [19 patches from nine pull requests](patches/ruby/), run `python3 tools/series.py /path/to/ruby` with a full Ruby clone. It rebuilds each intermediate Git tree in a temporary index. The individual write-ups cover the hardware, model and settings for each run.
 
-[Credits and how I used AI](CREDITS.md) · [Cite a result](CREDITS.md#citing-an-experiment) · [Licenses for code, patches, articles and data](NOTICE.md)
+[Credits](CREDITS.md) · [How I used AI](artificial.md) · [Cite a result](CREDITS.md#citing-an-experiment) · [Licenses for code, patches, articles and data](NOTICE.md)

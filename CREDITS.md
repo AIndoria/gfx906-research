@@ -1,8 +1,6 @@
 # Credits
 
-I’m [Abe Indoria](https://github.com/AIndoria). I run these experiments on my MI50 and MI60 and decide which changes to keep in [my fork](https://github.com/AIndoria/ruby-indoria) and which to send upstream.
-
-I used three AI assistants. Astra (OpenAI Codex) wrote much of the code, ran tests and profilers, analyzed the data and helped draft the reports. Lyra suggested experiments and reviewed the results. Ava helped me write the documentation.
+I’m [Abe Indoria](https://github.com/AIndoria). I run these experiments on my MI50 and MI60 and decide which changes to keep in [my fork](https://github.com/AIndoria/ruby-indoria) and which to send upstream. [How I used AI](artificial.md)
 
 ## Ruby work
 
